@@ -29,6 +29,9 @@ BALL_MOVE_STEP = 4        # how far one A/D press moves the ball sideways
 AIM_STEP = 1.5            # degrees per arrow key press
 MAX_AIM_ANGLE = 15        # the aim can turn at most this far from straight ahead
 POWER_STEP = 5            # percent per W/S press
+MIN_SPEED = 300           # ball speed at 0% power, units per second
+MAX_SPEED = 900           # ball speed at 100% power
+FRICTION = 120            # rolling friction slows the ball by this much per second
 
 PIN_RADIUS = 7
 PIN_HEIGHT = 43           # real pin is 15 in tall
@@ -41,6 +44,9 @@ ball_x = 0.0
 ball_y = BALL_START_Y
 aim_angle = 0.0           # degrees, 0 = straight down the lane, negative = left
 power = 50                # shot power in percent, 0..100
+ball_state = "aiming"     # "aiming", "rolling", "gutter" or "done"
+ball_speed = 0.0          # units per second
+dir_x, dir_y = 0.0, 1.0   # unit direction the ball rolls in, fixed at release
 pins = []                 # list of dicts, filled by reset_pins()
 
 # Time of the previous frame, used to measure delta time
@@ -176,8 +182,12 @@ def keyboardListener(key, x, y):
     """
     Handles normal keys: A/D position, W/S power, Space throw, C camera, R restart.
     """
-    global ball_x, power
+    global ball_x, power, ball_state, ball_speed, dir_x, dir_y
     key = key.lower()  # so the keys still work with Caps Lock on
+
+    # Position, aim and power can only change before the throw
+    if ball_state != "aiming":
+        return
 
     # Feature 1: move the ball left (A) or right (D) along the start line
     if key == b'a':
@@ -196,12 +206,21 @@ def keyboardListener(key, x, y):
         power -= POWER_STEP
     power = max(0, min(100, power))
 
+    # Feature 2: Space releases the ball. Direction and speed are fixed from now on.
+    if key == b' ':
+        dir_x, dir_y = aim_direction()
+        ball_speed = MIN_SPEED + power / 100 * (MAX_SPEED - MIN_SPEED)
+        ball_state = "rolling"
+
 
 def specialKeyListener(key, x, y):
     """
     Handles arrow keys: Left/Right adjust the aim.
     """
     global aim_angle
+
+    if ball_state != "aiming":
+        return
 
     # Feature 1: turn the aim left or right, within MAX_AIM_ANGLE
     if key == GLUT_KEY_LEFT:
@@ -240,7 +259,19 @@ def update(dt):
     """
     Moves everything forward by dt seconds. Game logic goes here, drawing does not.
     """
-    pass
+    global ball_x, ball_y, ball_speed, ball_state
+
+    if ball_state in ("rolling", "gutter"):
+        # Rolling friction: a constant slow-down (deceleration), never below zero
+        ball_speed = max(0.0, ball_speed - FRICTION * dt)
+
+        # distance = speed * time, split along the direction vector
+        ball_x += dir_x * ball_speed * dt
+        ball_y += dir_y * ball_speed * dt
+
+        # The throw is over when the ball stops or falls into the pit
+        if ball_speed == 0 or ball_y > PIT_Y:
+            ball_state = "done"
 
 
 def idle():
@@ -272,7 +303,8 @@ def showScreen():
     setupCamera()
 
     draw_lane()
-    draw_aim_guide()
+    if ball_state == "aiming":
+        draw_aim_guide()
     draw_pins()
     draw_ball()
 
