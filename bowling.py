@@ -12,8 +12,55 @@ WINDOW_H = 800
 camera_pos = (0, -250, 120)
 fovY = 70  # Field of view
 
+# ---------------------------------------------------------------
+# Lane layout. z is up, the lane runs along +y, x is left/right.
+# Sizes are scaled from a real lane: 1 inch is about 2.86 units.
+# ---------------------------------------------------------------
+LANE_HALF_WIDTH = 60      # real lane is 42 in wide
+GUTTER_WIDTH = 20
+FOUL_LINE_Y = 0
+APPROACH_START_Y = -120   # where the lane drawing starts, behind the foul line
+HEAD_PIN_Y = 850          # front pin of the triangle
+PIT_Y = 1000              # end of the lane (shortened so it stays inside the far plane)
+
+BALL_RADIUS = 12          # real ball is 8.5 in across
+BALL_START_Y = -40        # ball waits here, behind the foul line
+
+PIN_RADIUS = 7
+PIN_HEIGHT = 43           # real pin is 15 in tall
+PIN_SPACING = 34          # real pins are 12 in apart
+
+# ---------------------------------------------------------------
+# Shared game state (used by all three team members' features)
+# ---------------------------------------------------------------
+ball_x = 0.0
+ball_y = BALL_START_Y
+pins = []                 # list of dicts, filled by reset_pins()
+
 # Time of the previous frame, used to measure delta time
 last_time = time.perf_counter()
+quadric = None            # one quadric reused for every sphere and cylinder
+
+
+def reset_pins():
+    """
+    Puts ten standing pins in a triangle: 1, 2, 3, 4 pins per row.
+    Rows are PIN_SPACING * sin(60) apart, so every pin is PIN_SPACING from its neighbours.
+    """
+    global pins
+    pins = []
+    row_gap = PIN_SPACING * math.sin(math.radians(60))
+    for row in range(4):
+        for i in range(row + 1):
+            x = (i - row / 2) * PIN_SPACING
+            y = HEAD_PIN_Y + row * row_gap
+            pins.append({
+                "x": x,
+                "y": y,
+                "standing": True,
+                "fall_dir": (0.0, 0.0),   # unit vector the pin falls towards
+                "fall_angle": 0.0,        # 0 = upright, 90 = flat on the lane
+            })
 
 
 def draw_text(x, y, text, font=GLUT_BITMAP_HELVETICA_18):
@@ -39,6 +86,59 @@ def draw_text(x, y, text, font=GLUT_BITMAP_HELVETICA_18):
     glMatrixMode(GL_PROJECTION)
     glPopMatrix()
     glMatrixMode(GL_MODELVIEW)
+
+
+# ---------------------------------------------------------------
+# PLACEHOLDER drawing: simple shapes so the physics can be tested.
+# Siam replaces these with the full alley and pin models (feature 4).
+# ---------------------------------------------------------------
+def draw_lane():
+    glBegin(GL_QUADS)
+    # Lane surface
+    glColor3f(0.85, 0.65, 0.4)
+    glVertex3f(-LANE_HALF_WIDTH, APPROACH_START_Y, 0)
+    glVertex3f(LANE_HALF_WIDTH, APPROACH_START_Y, 0)
+    glVertex3f(LANE_HALF_WIDTH, PIT_Y, 0)
+    glVertex3f(-LANE_HALF_WIDTH, PIT_Y, 0)
+
+    # Gutters, a little lower than the lane
+    glColor3f(0.3, 0.3, 0.35)
+    for side in (-1, 1):
+        inner = side * LANE_HALF_WIDTH
+        outer = side * (LANE_HALF_WIDTH + GUTTER_WIDTH)
+        glVertex3f(inner, APPROACH_START_Y, -6)
+        glVertex3f(outer, APPROACH_START_Y, -6)
+        glVertex3f(outer, PIT_Y, -6)
+        glVertex3f(inner, PIT_Y, -6)
+
+    # Foul line, drawn just above the lane so it is not hidden
+    glColor3f(0.8, 0.1, 0.1)
+    glVertex3f(-LANE_HALF_WIDTH, FOUL_LINE_Y - 2, 0.5)
+    glVertex3f(LANE_HALF_WIDTH, FOUL_LINE_Y - 2, 0.5)
+    glVertex3f(LANE_HALF_WIDTH, FOUL_LINE_Y + 2, 0.5)
+    glVertex3f(-LANE_HALF_WIDTH, FOUL_LINE_Y + 2, 0.5)
+    glEnd()
+
+
+def draw_pins():
+    for pin in pins:
+        if not pin["standing"]:
+            continue
+        glPushMatrix()
+        glTranslatef(pin["x"], pin["y"], 0)
+        glColor3f(0.95, 0.95, 0.95)
+        gluCylinder(quadric, PIN_RADIUS, PIN_RADIUS * 0.6, PIN_HEIGHT * 0.8, 12, 4)
+        glTranslatef(0, 0, PIN_HEIGHT * 0.85)
+        gluSphere(quadric, PIN_RADIUS * 0.7, 12, 8)
+        glPopMatrix()
+
+
+def draw_ball():
+    glPushMatrix()
+    glTranslatef(ball_x, ball_y, BALL_RADIUS)
+    glColor3f(0.15, 0.25, 0.8)
+    gluSphere(quadric, BALL_RADIUS, 20, 16)
+    glPopMatrix()
 
 
 def keyboardListener(key, x, y):
@@ -115,17 +215,25 @@ def showScreen():
 
     setupCamera()
 
+    draw_lane()
+    draw_pins()
+    draw_ball()
+
     draw_text(10, 770, "3D Bowling")
 
     glutSwapBuffers()
 
 
 def main():
+    global quadric
     glutInit()
     glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH)  # Double buffering, RGB color, depth test
     glutInitWindowSize(WINDOW_W, WINDOW_H)
     glutInitWindowPosition(0, 0)
     glutCreateWindow(b"3D Bowling")
+
+    quadric = gluNewQuadric()  # needs the window (OpenGL context) to exist first
+    reset_pins()
 
     glutDisplayFunc(showScreen)
     glutKeyboardFunc(keyboardListener)
