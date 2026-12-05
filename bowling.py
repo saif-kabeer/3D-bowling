@@ -25,6 +25,7 @@ PIT_Y = 1000              # end of the lane (shortened so it stays inside the fa
 
 BALL_RADIUS = 12          # real ball is 8.5 in across
 BALL_START_Y = -40        # ball waits here, behind the foul line
+BALL_MOVE_STEP = 4        # how far one A/D press moves the ball sideways
 
 PIN_RADIUS = 7
 PIN_HEIGHT = 43           # real pin is 15 in tall
@@ -145,7 +146,18 @@ def keyboardListener(key, x, y):
     """
     Handles normal keys: A/D position, W/S power, Space throw, C camera, R restart.
     """
-    pass
+    global ball_x
+    key = key.lower()  # so the keys still work with Caps Lock on
+
+    # Feature 1: move the ball left (A) or right (D) along the start line
+    if key == b'a':
+        ball_x -= BALL_MOVE_STEP
+    if key == b'd':
+        ball_x += BALL_MOVE_STEP
+
+    # Keep the whole ball on the lane: its centre stays one radius inside each edge
+    limit = LANE_HALF_WIDTH - BALL_RADIUS
+    ball_x = max(-limit, min(limit, ball_x))
 
 
 def specialKeyListener(key, x, y):
