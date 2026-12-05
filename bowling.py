@@ -28,6 +28,7 @@ BALL_START_Y = -40        # ball waits here, behind the foul line
 BALL_MOVE_STEP = 4        # how far one A/D press moves the ball sideways
 AIM_STEP = 1.5            # degrees per arrow key press
 MAX_AIM_ANGLE = 15        # the aim can turn at most this far from straight ahead
+POWER_STEP = 5            # percent per W/S press
 
 PIN_RADIUS = 7
 PIN_HEIGHT = 43           # real pin is 15 in tall
@@ -39,6 +40,7 @@ PIN_SPACING = 34          # real pins are 12 in apart
 ball_x = 0.0
 ball_y = BALL_START_Y
 aim_angle = 0.0           # degrees, 0 = straight down the lane, negative = left
+power = 50                # shot power in percent, 0..100
 pins = []                 # list of dicts, filled by reset_pins()
 
 # Time of the previous frame, used to measure delta time
@@ -174,7 +176,7 @@ def keyboardListener(key, x, y):
     """
     Handles normal keys: A/D position, W/S power, Space throw, C camera, R restart.
     """
-    global ball_x
+    global ball_x, power
     key = key.lower()  # so the keys still work with Caps Lock on
 
     # Feature 1: move the ball left (A) or right (D) along the start line
@@ -186,6 +188,13 @@ def keyboardListener(key, x, y):
     # Keep the whole ball on the lane: its centre stays one radius inside each edge
     limit = LANE_HALF_WIDTH - BALL_RADIUS
     ball_x = max(-limit, min(limit, ball_x))
+
+    # Feature 2: W raises and S lowers the shot power
+    if key == b'w':
+        power += POWER_STEP
+    if key == b's':
+        power -= POWER_STEP
+    power = max(0, min(100, power))
 
 
 def specialKeyListener(key, x, y):
@@ -268,6 +277,7 @@ def showScreen():
     draw_ball()
 
     draw_text(10, 770, "3D Bowling")
+    draw_text(10, 740, f"Power: {power}%")
 
     glutSwapBuffers()
 
