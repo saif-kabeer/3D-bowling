@@ -42,6 +42,7 @@ PIN_SPACING = 34          # real pins are 12 in apart
 # slows the ball a little and pushes it slightly off its line
 PIN_HIT_SPEED_KEEP = 0.85 # fraction of speed the ball keeps after a hit
 PIN_HIT_DEFLECT = 0.2     # how strongly a hit pushes the ball sideways
+RESET_DELAY = 1.5         # seconds between the end of a throw and the next ball
 
 # ---------------------------------------------------------------
 # Shared game state (used by all three team members' features)
@@ -55,6 +56,7 @@ ball_speed = 0.0          # units per second
 dir_x, dir_y = 0.0, 1.0   # unit direction the ball rolls in, fixed at release
 spin_angle = 0.0          # degrees the ball has turned while rolling
 ball_drop = 0.0           # how far the ball sits below the lane (GUTTER_DEPTH in a gutter)
+done_timer = 0.0          # seconds since the throw ended
 
 # Finger holes, as unit vectors from the ball centre (they make the spin visible)
 FINGER_HOLES = [(-0.25, -0.2, 0.95), (0.25, -0.2, 0.95), (0.0, 0.3, 0.95)]
@@ -303,6 +305,28 @@ def setupCamera():
               0, 0, 1)
 
 
+def reset_ball():
+    """Puts the ball back on the start line, ready to aim."""
+    global ball_x, ball_y, ball_speed, ball_state, dir_x, dir_y
+    global spin_angle, ball_drop, done_timer
+    ball_x = 0.0
+    ball_y = BALL_START_Y
+    ball_speed = 0.0
+    dir_x, dir_y = 0.0, 1.0
+    spin_angle = 0.0
+    ball_drop = 0.0
+    done_timer = 0.0
+    ball_state = "aiming"
+
+
+def end_throw():
+    """
+    Called once when a throw ends. Scoring and rounds (feature 8) go here:
+    count pins with standing == False, then decide the next throw or round.
+    """
+    pass
+
+
 def check_pin_hits():
     """
     Feature 3: ball-pin collision on the lane plane.
@@ -344,7 +368,7 @@ def update(dt):
     Moves everything forward by dt seconds. Game logic goes here, drawing does not.
     """
     global ball_x, ball_y, ball_speed, ball_state, spin_angle
-    global dir_x, dir_y, ball_drop
+    global dir_x, dir_y, ball_drop, done_timer
 
     if ball_state in ("rolling", "gutter"):
         # Rolling friction: a constant slow-down (deceleration), never below zero
@@ -372,6 +396,13 @@ def update(dt):
         # The throw is over when the ball stops or falls into the pit
         if ball_speed == 0 or ball_y > PIT_Y:
             ball_state = "done"
+            end_throw()
+
+    elif ball_state == "done":
+        # Short pause so the player sees the result, then the next ball
+        done_timer += dt
+        if done_timer >= RESET_DELAY:
+            reset_ball()
 
 
 def idle():
