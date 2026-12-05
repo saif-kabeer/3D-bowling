@@ -38,6 +38,11 @@ PIN_RADIUS = 7
 PIN_HEIGHT = 43           # real pin is 15 in tall
 PIN_SPACING = 34          # real pins are 12 in apart
 
+# A 16 lb ball is about 4.5 times heavier than a 3.5 lb pin, so a hit only
+# slows the ball a little and pushes it slightly off its line
+PIN_HIT_SPEED_KEEP = 0.85 # fraction of speed the ball keeps after a hit
+PIN_HIT_DEFLECT = 0.2     # how strongly a hit pushes the ball sideways
+
 # ---------------------------------------------------------------
 # Shared game state (used by all three team members' features)
 # ---------------------------------------------------------------
@@ -298,6 +303,42 @@ def setupCamera():
               0, 0, 1)
 
 
+def check_pin_hits():
+    """
+    Feature 3: ball-pin collision on the lane plane.
+    They touch when the distance between centres is less than the sum of the radii.
+    Comparing squared values avoids a square root on every frame.
+    """
+    global ball_speed, dir_x, dir_y
+    touch = BALL_RADIUS + PIN_RADIUS
+
+    for pin in pins:
+        if not pin["standing"]:
+            continue  # a pin can only be hit once
+        dx = pin["x"] - ball_x
+        dy = pin["y"] - ball_y
+        dist_sq = dx * dx + dy * dy
+        if dist_sq >= touch * touch:
+            continue
+
+        # Unit vector from the ball to the pin: the pin is pushed this way
+        dist = math.sqrt(dist_sq)
+        if dist == 0:
+            nx, ny = dir_x, dir_y
+        else:
+            nx, ny = dx / dist, dy / dist
+
+        pin["standing"] = False
+        pin["fall_dir"] = (nx, ny)
+
+        # The ball loses some speed and bends away from the pin it hit
+        ball_speed *= PIN_HIT_SPEED_KEEP
+        dir_x -= nx * PIN_HIT_DEFLECT
+        dir_y -= ny * PIN_HIT_DEFLECT
+        length = math.sqrt(dir_x * dir_x + dir_y * dir_y)
+        dir_x, dir_y = dir_x / length, dir_y / length
+
+
 def update(dt):
     """
     Moves everything forward by dt seconds. Game logic goes here, drawing does not.
@@ -324,6 +365,9 @@ def update(dt):
             ball_x = side * (LANE_HALF_WIDTH + GUTTER_WIDTH / 2)
             ball_drop = GUTTER_DEPTH
             dir_x, dir_y = 0.0, 1.0
+
+        if ball_state == "rolling":
+            check_pin_hits()
 
         # The throw is over when the ball stops or falls into the pit
         if ball_speed == 0 or ball_y > PIT_Y:
