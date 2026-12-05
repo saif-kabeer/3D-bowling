@@ -8,7 +8,15 @@ Aim, adjust shot power, and roll a bowling ball down a 3D lane to knock down ten
 
 ## Project status
 
-Proposal stage. The gameplay features below are planned; the game is not yet implemented.
+In development. Ball positioning, aiming, power, rolling, gutters and ball-pin hits work. The alley models, cameras, pin falling animation, chain reaction, scoring and HUD are still to come. Lane, pin and ball drawings are placeholders until the alley models are added.
+
+## Running the game
+
+```
+python bowling.py
+```
+
+The course's bundled `OpenGL` package must be importable (for example, on `PYTHONPATH`).
 
 ## Team and planned features
 
@@ -28,6 +36,12 @@ Proposal stage. The gameplay features below are planned; the game is not yet imp
 | Spacebar | Throw ball |
 | C | Switch camera |
 | R | Restart game |
+
+## Coordinates and sizes
+
+- z is up, the lane runs along +y and x is left/right.
+- The foul line is at y = 0, the head pin at y = 850 and the pit at y = 1000.
+- Sizes are scaled from a real lane (about 2.86 units per inch): lane half-width 60, ball radius 12, pin spacing 34. The lane is shorter than a real one so it fits inside the camera's far plane.
 
 ## Technology
 
