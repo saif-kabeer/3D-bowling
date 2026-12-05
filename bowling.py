@@ -47,6 +47,10 @@ power = 50                # shot power in percent, 0..100
 ball_state = "aiming"     # "aiming", "rolling", "gutter" or "done"
 ball_speed = 0.0          # units per second
 dir_x, dir_y = 0.0, 1.0   # unit direction the ball rolls in, fixed at release
+spin_angle = 0.0          # degrees the ball has turned while rolling
+
+# Finger holes, as unit vectors from the ball centre (they make the spin visible)
+FINGER_HOLES = [(-0.25, -0.2, 0.95), (0.25, -0.2, 0.95), (0.0, 0.3, 0.95)]
 pins = []                 # list of dicts, filled by reset_pins()
 
 # Time of the previous frame, used to measure delta time
@@ -170,11 +174,48 @@ def draw_aim_guide():
     glEnd()
 
 
+def rotate_point(p, axis, angle_deg):
+    """
+    Rotates point p around a unit axis through the origin (Rodrigues' formula):
+    p' = p cos(t) + (axis x p) sin(t) + axis (axis . p)(1 - cos(t))
+    """
+    t = math.radians(angle_deg)
+    px, py, pz = p
+    ax, ay, az = axis
+    cross = (ay * pz - az * py, az * px - ax * pz, ax * py - ay * px)
+    dot = ax * px + ay * py + az * pz
+    c, s = math.cos(t), math.sin(t)
+    return (px * c + cross[0] * s + ax * dot * (1 - c),
+            py * c + cross[1] * s + ay * dot * (1 - c),
+            pz * c + cross[2] * s + az * dot * (1 - c))
+
+
 def draw_ball():
     glPushMatrix()
     glTranslatef(ball_x, ball_y, BALL_RADIUS)
     glColor3f(0.15, 0.25, 0.8)
     gluSphere(quadric, BALL_RADIUS, 20, 16)
+
+    # Rolling turns the ball around the horizontal axis at right angles to its path:
+    # axis = up x direction = (0, 0, 1) x (dir_x, dir_y, 0) = (-dir_y, dir_x, 0)
+    axis = (-dir_y, dir_x, 0.0)
+
+    # There is no depth test in the template, so a hole on the far side of the
+    # ball would show through. Only draw holes that face the camera.
+    cam_x, cam_y, cam_z = camera_pos
+    to_cam = (cam_x - ball_x, cam_y - ball_y, cam_z - BALL_RADIUS)
+
+    glColor3f(0.05, 0.05, 0.1)
+    for hole in FINGER_HOLES:
+        hx, hy, hz = rotate_point(hole, axis, spin_angle)
+        if hx * to_cam[0] + hy * to_cam[1] + hz * to_cam[2] <= 0:
+            continue  # facing away from the camera
+        glPushMatrix()
+        # Sit the hole slightly inside the surface so only a dark dot shows
+        glTranslatef(hx * BALL_RADIUS * 0.92, hy * BALL_RADIUS * 0.92, hz * BALL_RADIUS * 0.92)
+        gluSphere(quadric, BALL_RADIUS * 0.15, 8, 6)
+        glPopMatrix()
+
     glPopMatrix()
 
 
@@ -259,7 +300,7 @@ def update(dt):
     """
     Moves everything forward by dt seconds. Game logic goes here, drawing does not.
     """
-    global ball_x, ball_y, ball_speed, ball_state
+    global ball_x, ball_y, ball_speed, ball_state, spin_angle
 
     if ball_state in ("rolling", "gutter"):
         # Rolling friction: a constant slow-down (deceleration), never below zero
@@ -268,6 +309,9 @@ def update(dt):
         # distance = speed * time, split along the direction vector
         ball_x += dir_x * ball_speed * dt
         ball_y += dir_y * ball_speed * dt
+
+        # Rolling without slipping: v = w * r, so the angle turned is distance / r (radians)
+        spin_angle += math.degrees(ball_speed * dt / BALL_RADIUS)
 
         # The throw is over when the ball stops or falls into the pit
         if ball_speed == 0 or ball_y > PIT_Y:
