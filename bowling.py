@@ -9,8 +9,9 @@ WINDOW_W = 1000
 WINDOW_H = 800
 
 # Camera-related variables
-camera_pos = (0, -250, 120)
-fovY = 70  # Field of view
+camera_pos = (0, -260, 80)
+CAMERA_TARGET_Y = 520     # the camera looks at this point down the lane
+fovY = 36  # Field of view: narrower zooms in, so the far pins look bigger
 
 # ---------------------------------------------------------------
 # Lane layout. z is up, the lane runs along +y, x is left/right.
@@ -301,7 +302,7 @@ def setupCamera():
     x, y, z = camera_pos
     # z is the up direction, the lane runs along +y
     gluLookAt(x, y, z,
-              0, 300, 0,
+              0, CAMERA_TARGET_Y, 0,
               0, 0, 1)
 
 
