@@ -18,6 +18,7 @@ fovY = 70  # Field of view
 # ---------------------------------------------------------------
 LANE_HALF_WIDTH = 60      # real lane is 42 in wide
 GUTTER_WIDTH = 20
+GUTTER_DEPTH = 6          # gutters sit this far below the lane
 FOUL_LINE_Y = 0
 APPROACH_START_Y = -120   # where the lane drawing starts, behind the foul line
 HEAD_PIN_Y = 850          # front pin of the triangle
@@ -48,6 +49,7 @@ ball_state = "aiming"     # "aiming", "rolling", "gutter" or "done"
 ball_speed = 0.0          # units per second
 dir_x, dir_y = 0.0, 1.0   # unit direction the ball rolls in, fixed at release
 spin_angle = 0.0          # degrees the ball has turned while rolling
+ball_drop = 0.0           # how far the ball sits below the lane (GUTTER_DEPTH in a gutter)
 
 # Finger holes, as unit vectors from the ball centre (they make the spin visible)
 FINGER_HOLES = [(-0.25, -0.2, 0.95), (0.25, -0.2, 0.95), (0.0, 0.3, 0.95)]
@@ -122,10 +124,10 @@ def draw_lane():
     for side in (-1, 1):
         inner = side * LANE_HALF_WIDTH
         outer = side * (LANE_HALF_WIDTH + GUTTER_WIDTH)
-        glVertex3f(inner, APPROACH_START_Y, -6)
-        glVertex3f(outer, APPROACH_START_Y, -6)
-        glVertex3f(outer, PIT_Y, -6)
-        glVertex3f(inner, PIT_Y, -6)
+        glVertex3f(inner, APPROACH_START_Y, -GUTTER_DEPTH)
+        glVertex3f(outer, APPROACH_START_Y, -GUTTER_DEPTH)
+        glVertex3f(outer, PIT_Y, -GUTTER_DEPTH)
+        glVertex3f(inner, PIT_Y, -GUTTER_DEPTH)
 
     # Foul line, drawn just above the lane so it is not hidden
     glColor3f(0.8, 0.1, 0.1)
@@ -192,7 +194,7 @@ def rotate_point(p, axis, angle_deg):
 
 def draw_ball():
     glPushMatrix()
-    glTranslatef(ball_x, ball_y, BALL_RADIUS)
+    glTranslatef(ball_x, ball_y, BALL_RADIUS - ball_drop)
     glColor3f(0.15, 0.25, 0.8)
     gluSphere(quadric, BALL_RADIUS, 20, 16)
 
@@ -203,7 +205,7 @@ def draw_ball():
     # There is no depth test in the template, so a hole on the far side of the
     # ball would show through. Only draw holes that face the camera.
     cam_x, cam_y, cam_z = camera_pos
-    to_cam = (cam_x - ball_x, cam_y - ball_y, cam_z - BALL_RADIUS)
+    to_cam = (cam_x - ball_x, cam_y - ball_y, cam_z - (BALL_RADIUS - ball_drop))
 
     glColor3f(0.05, 0.05, 0.1)
     for hole in FINGER_HOLES:
@@ -301,6 +303,7 @@ def update(dt):
     Moves everything forward by dt seconds. Game logic goes here, drawing does not.
     """
     global ball_x, ball_y, ball_speed, ball_state, spin_angle
+    global dir_x, dir_y, ball_drop
 
     if ball_state in ("rolling", "gutter"):
         # Rolling friction: a constant slow-down (deceleration), never below zero
@@ -312,6 +315,15 @@ def update(dt):
 
         # Rolling without slipping: v = w * r, so the angle turned is distance / r (radians)
         spin_angle += math.degrees(ball_speed * dt / BALL_RADIUS)
+
+        # Feature 3: once the ball's centre passes the lane edge it drops into
+        # the gutter, which guides it straight to the pit past the pins
+        if ball_state == "rolling" and abs(ball_x) > LANE_HALF_WIDTH:
+            ball_state = "gutter"
+            side = 1 if ball_x > 0 else -1
+            ball_x = side * (LANE_HALF_WIDTH + GUTTER_WIDTH / 2)
+            ball_drop = GUTTER_DEPTH
+            dir_x, dir_y = 0.0, 1.0
 
         # The throw is over when the ball stops or falls into the pit
         if ball_speed == 0 or ball_y > PIT_Y:
