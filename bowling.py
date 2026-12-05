@@ -26,6 +26,8 @@ PIT_Y = 1000              # end of the lane (shortened so it stays inside the fa
 BALL_RADIUS = 12          # real ball is 8.5 in across
 BALL_START_Y = -40        # ball waits here, behind the foul line
 BALL_MOVE_STEP = 4        # how far one A/D press moves the ball sideways
+AIM_STEP = 1.5            # degrees per arrow key press
+MAX_AIM_ANGLE = 15        # the aim can turn at most this far from straight ahead
 
 PIN_RADIUS = 7
 PIN_HEIGHT = 43           # real pin is 15 in tall
@@ -36,6 +38,7 @@ PIN_SPACING = 34          # real pins are 12 in apart
 # ---------------------------------------------------------------
 ball_x = 0.0
 ball_y = BALL_START_Y
+aim_angle = 0.0           # degrees, 0 = straight down the lane, negative = left
 pins = []                 # list of dicts, filled by reset_pins()
 
 # Time of the previous frame, used to measure delta time
@@ -134,6 +137,31 @@ def draw_pins():
         glPopMatrix()
 
 
+def aim_direction():
+    """
+    Unit vector on the lane for the current aim angle.
+    The lane runs along +y, so straight ahead is (0, 1):
+    x = sin(angle), y = cos(angle).
+    """
+    a = math.radians(aim_angle)
+    return math.sin(a), math.cos(a)
+
+
+def draw_aim_guide():
+    """
+    Feature 1: a dotted line from the ball in the aim direction.
+    GL_LINES is not in the template, so the line is made of points.
+    """
+    dx, dy = aim_direction()
+    glPointSize(6)
+    glColor3f(1, 1, 0.3)
+    glBegin(GL_POINTS)
+    for i in range(1, 13):
+        distance = BALL_RADIUS + i * 25
+        glVertex3f(ball_x + dx * distance, ball_y + dy * distance, 1)
+    glEnd()
+
+
 def draw_ball():
     glPushMatrix()
     glTranslatef(ball_x, ball_y, BALL_RADIUS)
@@ -164,7 +192,14 @@ def specialKeyListener(key, x, y):
     """
     Handles arrow keys: Left/Right adjust the aim.
     """
-    pass
+    global aim_angle
+
+    # Feature 1: turn the aim left or right, within MAX_AIM_ANGLE
+    if key == GLUT_KEY_LEFT:
+        aim_angle -= AIM_STEP
+    if key == GLUT_KEY_RIGHT:
+        aim_angle += AIM_STEP
+    aim_angle = max(-MAX_AIM_ANGLE, min(MAX_AIM_ANGLE, aim_angle))
 
 
 def mouseListener(button, state, x, y):
@@ -228,6 +263,7 @@ def showScreen():
     setupCamera()
 
     draw_lane()
+    draw_aim_guide()
     draw_pins()
     draw_ball()
 
