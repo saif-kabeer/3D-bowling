@@ -1,3 +1,10 @@
+"""
+CSE423 Group Project — 3D Arcade Bowling
+Muhib's additions (Features 7, 8, 9) integrated into the team bowling.py.
+
+Sections added by Muhib are marked:  # >>> MUHIB Feature X <<<
+"""
+
 from OpenGL.GL import *
 from OpenGL.GLUT import *
 from OpenGL.GLU import *
@@ -12,6 +19,9 @@ WINDOW_H = 800
 camera_pos = (0, -260, 80)
 CAMERA_TARGET_Y = 520     # the camera looks at this point down the lane
 fovY = 36  # Field of view: narrower zooms in, so the far pins look bigger
+
+# Camera mode: 0 = overview (behind, high), 1 = behind-the-ball
+camera_mode = 0
 
 # ---------------------------------------------------------------
 # Lane layout. z is up, the lane runs along +y, x is left/right.
@@ -66,6 +76,17 @@ pins = []                 # list of dicts, filled by reset_pins()
 # Time of the previous frame, used to measure delta time
 last_time = time.perf_counter()
 quadric = None            # one quadric reused for every sphere and cylinder
+
+# >>> MUHIB Feature 8/9: scoring, rounds, HUD, game over
+score = 0
+round_num = 1
+max_rounds = 5
+throws_remaining = 2
+message = ""
+message_timer = 0.0
+game_over = False
+pins_standing_at_throw_start = 10   # how many pins were standing when this throw began
+# <<< MUHIB
 
 
 def reset_pins():
@@ -148,11 +169,21 @@ def draw_lane():
 
 def draw_pins():
     for pin in pins:
-        if not pin["standing"]:
-            continue
         glPushMatrix()
         glTranslatef(pin["x"], pin["y"], 0)
-        glColor3f(0.95, 0.95, 0.95)
+
+        if not pin["standing"]:
+            # >>> MUHIB Feature 7 support: show fallen pins tilted by fall_angle
+            # (Siam's Feature 6 will replace this with the real animated model.)
+            fx, fy = pin["fall_dir"]
+            # Tilt axis is fall_dir rotated 90 degrees in the lane plane
+            tilt_ax = -fy
+            tilt_ay = fx
+            glRotatef(pin["fall_angle"], tilt_ax, tilt_ay, 0.0)
+            glColor3f(0.5, 0.5, 0.55)   # dimmer color for fallen pins
+        else:
+            glColor3f(0.95, 0.95, 0.95)
+
         gluCylinder(quadric, PIN_RADIUS, PIN_RADIUS * 0.6, PIN_HEIGHT * 0.8, 12, 4)
         glTranslatef(0, 0, PIN_HEIGHT * 0.85)
         gluSphere(quadric, PIN_RADIUS * 0.7, 12, 8)
@@ -232,9 +263,23 @@ def draw_ball():
 def keyboardListener(key, x, y):
     """
     Handles normal keys: A/D position, W/S power, Space throw, C camera, R restart.
+    >>> MUHIB Feature 9: R now restarts at any time; C toggles camera at any time.
+    A/D/W/S/Space still only work while aiming.
     """
     global ball_x, power, ball_state, ball_speed, dir_x, dir_y
+    global score, round_num, throws_remaining, message, message_timer, game_over
+    global pins_standing_at_throw_start
     key = key.lower()  # so the keys still work with Caps Lock on
+
+    # >>> MUHIB Feature 9: restart works from any state
+    if key == b'r':
+        restart_game()
+        return
+
+    # Camera toggle works at any time (Siam Feature 5 hook)
+    if key == b'c':
+        toggle_camera()
+        return
 
     # Position, aim and power can only change before the throw
     if ball_state != "aiming":
@@ -288,9 +333,46 @@ def mouseListener(button, state, x, y):
     pass
 
 
+def toggle_camera():
+    """
+    >>> MUHIB Feature 9 hook / Siam Feature 5: switch between overview and
+    behind-the-ball camera. Siam's setupCamera() reads camera_mode.
+    """
+    global camera_mode
+    camera_mode = 1 - camera_mode
+
+
+def restart_game():
+    """
+    >>> MUHIB Feature 9: reset score, round, throws, pins and ball to start
+    a brand-new game. Callable from any state (including game over).
+    """
+    global score, round_num, throws_remaining, message, message_timer
+    global game_over, ball_x, ball_y, ball_speed, dir_x, ball_state
+    global pins_standing_at_throw_start, ball_drop, spin_angle, done_timer
+
+    score = 0
+    round_num = 1
+    throws_remaining = 2
+    message = ""
+    message_timer = 0.0
+    game_over = False
+    ball_x = 0.0
+    ball_y = BALL_START_Y
+    ball_speed = 0.0
+    dir_x, dir_y = 0.0, 1.0
+    ball_state = "aiming"
+    ball_drop = 0.0
+    spin_angle = 0.0
+    done_timer = 0.0
+    reset_pins()
+    pins_standing_at_throw_start = 10
+
+
 def setupCamera():
     """
     Configures the camera's projection and view settings.
+    >>> MUHIB Feature 9: reads camera_mode so C can toggle views.
     """
     glMatrixMode(GL_PROJECTION)
     glLoadIdentity()
@@ -299,11 +381,20 @@ def setupCamera():
     glMatrixMode(GL_MODELVIEW)
     glLoadIdentity()
 
-    x, y, z = camera_pos
-    # z is the up direction, the lane runs along +y
-    gluLookAt(x, y, z,
-              0, CAMERA_TARGET_Y, 0,
-              0, 0, 1)
+    if camera_mode == 1:
+        # >>> MUHIB / Siam Feature 5: behind-the-ball view
+        cam_x = ball_x - dir_x * 120
+        cam_y = ball_y - dir_y * 120
+        gluLookAt(cam_x, cam_y, 70,
+                  ball_x + dir_x * 60, ball_y + dir_y * 60, 5,
+                  0, 0, 1)
+    else:
+        # overview camera (default)
+        x, y, z = camera_pos
+        # z is the up direction, the lane runs along +y
+        gluLookAt(x, y, z,
+                  0, CAMERA_TARGET_Y, 0,
+                  0, 0, 1)
 
 
 def reset_ball():
@@ -320,12 +411,78 @@ def reset_ball():
     ball_state = "aiming"
 
 
+# >>> MUHIB Feature 7: chain reaction
+def run_chain_reaction():
+    """
+    A falling pin knocks down nearby standing pins within a limited distance
+    along its fall direction. Each pin can be knocked down only once per throw
+    (a pin is removed from the standing list the moment it is hit).
+    """
+    for p in pins:
+        if p["standing"]:
+            continue  # only already-fallen pins propagate the chain
+        fx, fy = p["fall_dir"]
+        for q in pins:
+            if q is p or not q["standing"]:
+                continue
+            dx = q["x"] - p["x"]
+            dy = q["y"] - p["y"]
+            dist = math.hypot(dx, dy)
+            if dist == 0:
+                continue
+            # Project the separation onto the fall direction: only pins "ahead"
+            # of the falling pin (and within a limited distance) get knocked over.
+            proj = dx * fx + dy * fy
+            if 0 < proj < 48 and dist < 55:
+                q["standing"] = False
+                q["fall_dir"] = (fx, fy)
+                q["fall_angle"] = 0.0
+# <<< MUHIB
+
+
 def end_throw():
     """
-    Called once when a throw ends. Scoring and rounds (feature 8) go here:
-    count pins with standing == False, then decide the next throw or round.
+    >>> MUHIB Feature 8: Called once when a throw ends.
+    Counts pins with standing == False, awards 1 point per fallen pin,
+    decides strike/spare/gutter, advances rounds (5 rounds, max score 50).
     """
-    pass
+    global score, round_num, throws_remaining, message, message_timer
+    global game_over, pins_standing_at_throw_start
+
+    standing_now = sum(1 for p in pins if p["standing"])
+    pins_down = pins_standing_at_throw_start - standing_now
+    score += pins_down
+
+    # Decide the on-screen message
+    if ball_state == "gutter":
+        message = "Gutter!"
+    elif throws_remaining == 2 and pins_down == 10:
+        message = "Strike!"
+    elif throws_remaining == 1 and standing_now == 0:
+        message = "Spare!"
+    elif pins_down > 0:
+        message = f"{pins_down} pins down"
+    else:
+        message = "Miss"
+    message_timer = 2.0  # seconds to show the message
+
+    throws_remaining -= 1
+
+    # End of round: all pins down or no throws left
+    if standing_now == 0 or throws_remaining == 0:
+        if round_num < max_rounds:
+            round_num += 1
+            throws_remaining = 2
+            reset_pins()
+            pins_standing_at_throw_start = 10   # new round starts with 10 standing
+            message = ""
+            return   # skip the overwrite below
+        else:
+            game_over = True
+
+    # Record how many pins are standing at the start of the next throw (same round)
+    pins_standing_at_throw_start = standing_now
+# <<< MUHIB
 
 
 def check_pin_hits():
@@ -333,6 +490,7 @@ def check_pin_hits():
     Feature 3: ball-pin collision on the lane plane.
     They touch when the distance between centres is less than the sum of the radii.
     Comparing squared values avoids a square root on every frame.
+    >>> MUHIB Feature 7: after a hit, run the chain reaction.
     """
     global ball_speed, dir_x, dir_y
     touch = BALL_RADIUS + PIN_RADIUS
@@ -355,6 +513,7 @@ def check_pin_hits():
 
         pin["standing"] = False
         pin["fall_dir"] = (nx, ny)
+        pin["fall_angle"] = 0.0   # >>> MUHIB Feature 7: start the fall animation
 
         # The ball loses some speed and bends away from the pin it hit
         ball_speed *= PIN_HIT_SPEED_KEEP
@@ -363,13 +522,32 @@ def check_pin_hits():
         length = math.sqrt(dir_x * dir_x + dir_y * dir_y)
         dir_x, dir_y = dir_x / length, dir_y / length
 
+    # >>> MUHIB Feature 7: let newly fallen pins knock over their neighbours
+    run_chain_reaction()
+
+
+def animate_pin_falls(dt):
+    """
+    >>> MUHIB Feature 7 support: advance fall_angle 0 -> 90 for fallen pins.
+    (Siam's Feature 6 will polish the visual model.)
+    """
+    for p in pins:
+        if not p["standing"] and p["fall_angle"] < 90.0:
+            p["fall_angle"] += 90.0 * dt   # reaches flat in about 1 second
+            if p["fall_angle"] > 90.0:
+                p["fall_angle"] = 90.0
+
 
 def update(dt):
     """
     Moves everything forward by dt seconds. Game logic goes here, drawing does not.
+    >>> MUHIB Feature 7/8: pin-fall animation runs here.
     """
     global ball_x, ball_y, ball_speed, ball_state, spin_angle
     global dir_x, dir_y, ball_drop, done_timer
+
+    # >>> MUHIB Feature 7: animate pins falling
+    animate_pin_falls(dt)
 
     if ball_state in ("rolling", "gutter"):
         # Rolling friction: a constant slow-down (deceleration), never below zero
@@ -377,7 +555,6 @@ def update(dt):
 
         # distance = speed * time, split along the direction vector
         ball_x += dir_x * ball_speed * dt
-        ball_y += dir_y * ball_speed * dt
 
         # Rolling without slipping: v = w * r, so the angle turned is distance / r (radians)
         spin_angle += math.degrees(ball_speed * dt / BALL_RADIUS)
@@ -427,6 +604,7 @@ def idle():
 def showScreen():
     """
     Display function: clears the screen, sets the camera and draws the scene.
+    >>> MUHIB Feature 9: HUD shows score, round, throws, power, messages.
     """
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
     glLoadIdentity()
@@ -440,8 +618,21 @@ def showScreen():
     draw_pins()
     draw_ball()
 
-    draw_text(10, 770, "3D Bowling")
+    # >>> MUHIB Feature 9: HUD overlay
+    draw_text(10, 770, "3D Bowling — Group 3")
     draw_text(10, 740, f"Power: {power}%")
+    draw_text(10, 710, f"Score: {score}")
+    draw_text(10, 680, f"Round: {round_num} / {max_rounds}")
+    draw_text(10, 650, f"Throws: {throws_remaining}")
+
+    if message:
+        draw_text(380, 770, message)
+
+    if game_over:
+        draw_text(420, 400, "GAME OVER")
+        draw_text(390, 370, f"Final Score: {score}")
+        draw_text(350, 340, "Press R to restart")
+    # <<< MUHIB
 
     glutSwapBuffers()
 
