@@ -86,6 +86,7 @@ message = ""
 message_timer = 0.0
 game_over = False
 pins_standing_at_throw_start = 10   # how many pins were standing when this throw began
+next_round_pending = False          # round is over; start the next one when the ball resets
 # <<< MUHIB
 
 
@@ -281,8 +282,8 @@ def keyboardListener(key, x, y):
         toggle_camera()
         return
 
-    # Position, aim and power can only change before the throw
-    if ball_state != "aiming":
+    # Position, aim and power can only change before the throw, and not after game over
+    if ball_state != "aiming" or game_over:
         return
 
     # Feature 1: move the ball left (A) or right (D) along the start line
@@ -348,8 +349,9 @@ def restart_game():
     a brand-new game. Callable from any state (including game over).
     """
     global score, round_num, throws_remaining, message, message_timer
-    global game_over, ball_x, ball_y, ball_speed, dir_x, ball_state
+    global game_over, ball_x, ball_y, ball_speed, dir_x, dir_y, ball_state
     global pins_standing_at_throw_start, ball_drop, spin_angle, done_timer
+    global next_round_pending
 
     score = 0
     round_num = 1
@@ -367,6 +369,7 @@ def restart_game():
     done_timer = 0.0
     reset_pins()
     pins_standing_at_throw_start = 10
+    next_round_pending = False
 
 
 def setupCamera():
@@ -447,7 +450,7 @@ def end_throw():
     decides strike/spare/gutter, advances rounds (5 rounds, max score 50).
     """
     global score, round_num, throws_remaining, message, message_timer
-    global game_over, pins_standing_at_throw_start
+    global game_over, pins_standing_at_throw_start, next_round_pending
 
     standing_now = sum(1 for p in pins if p["standing"])
     pins_down = pins_standing_at_throw_start - standing_now
@@ -471,17 +474,24 @@ def end_throw():
     # End of round: all pins down or no throws left
     if standing_now == 0 or throws_remaining == 0:
         if round_num < max_rounds:
-            round_num += 1
-            throws_remaining = 2
-            reset_pins()
-            pins_standing_at_throw_start = 10   # new round starts with 10 standing
-            message = ""
-            return   # skip the overwrite below
+            # Wait for the ball reset, so the player sees the pins finish falling
+            next_round_pending = True
+            return   # start_next_round() sets the standing count
         else:
             game_over = True
 
     # Record how many pins are standing at the start of the next throw (same round)
     pins_standing_at_throw_start = standing_now
+
+
+def start_next_round():
+    """Called when the ball resets after a round ends: fresh pins, two throws."""
+    global round_num, throws_remaining, pins_standing_at_throw_start, next_round_pending
+    round_num += 1
+    throws_remaining = 2
+    reset_pins()
+    pins_standing_at_throw_start = 10
+    next_round_pending = False
 # <<< MUHIB
 
 
@@ -544,10 +554,16 @@ def update(dt):
     >>> MUHIB Feature 7/8: pin-fall animation runs here.
     """
     global ball_x, ball_y, ball_speed, ball_state, spin_angle
-    global dir_x, dir_y, ball_drop, done_timer
+    global dir_x, dir_y, ball_drop, done_timer, message, message_timer
 
     # >>> MUHIB Feature 7: animate pins falling
     animate_pin_falls(dt)
+
+    # Hide the result message once its time is up
+    if message_timer > 0:
+        message_timer -= dt
+        if message_timer <= 0:
+            message = ""
 
     if ball_state in ("rolling", "gutter"):
         # Rolling friction: a constant slow-down (deceleration), never below zero
@@ -555,6 +571,7 @@ def update(dt):
 
         # distance = speed * time, split along the direction vector
         ball_x += dir_x * ball_speed * dt
+        ball_y += dir_y * ball_speed * dt
 
         # Rolling without slipping: v = w * r, so the angle turned is distance / r (radians)
         spin_angle += math.degrees(ball_speed * dt / BALL_RADIUS)
@@ -580,6 +597,8 @@ def update(dt):
         # Short pause so the player sees the result, then the next ball
         done_timer += dt
         if done_timer >= RESET_DELAY:
+            if next_round_pending:
+                start_next_round()
             reset_ball()
 
 
@@ -619,7 +638,7 @@ def showScreen():
     draw_ball()
 
     # >>> MUHIB Feature 9: HUD overlay
-    draw_text(10, 770, "3D Bowling — Group 3")
+    draw_text(10, 770, "3D Bowling - Group 3")
     draw_text(10, 740, f"Power: {power}%")
     draw_text(10, 710, f"Score: {score}")
     draw_text(10, 680, f"Round: {round_num} / {max_rounds}")
