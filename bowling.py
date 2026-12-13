@@ -791,7 +791,7 @@ def end_throw():
     elif throws_remaining == 1 and standing_now == 0:
         message = "Spare!"
     elif pins_down > 0:
-        message = f"{pins_down} pins down"
+        message = f"{pins_down} pin{'s' if pins_down != 1 else ''} down"
     else:
         message = "Miss"
     message_timer = 2.0  # seconds to show the message
