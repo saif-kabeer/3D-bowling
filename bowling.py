@@ -220,13 +220,19 @@ def draw_lane():
     glEnd()
 
     glColor3f(0.38, 0.22, 0.13)
-    glPointSize(3)
-    glBegin(GL_POINTS)
-    for i in range(-3, 4):
-        glVertex3f(i * 12, -75, 0.5)
-    for pin in pins:
-        glVertex3f(pin["home_x"], pin["home_y"], 0.5)
+    glBegin(GL_QUADS)
+    spots = [(i * 12, -75) for i in range(-3, 4)]
+    spots += [(pin["home_x"], pin["home_y"]) for pin in pins]
+    for x, y in spots:
+        flat_square(x, y, 0.5, 1.2)
     glEnd()
+
+
+def flat_square(x, y, z, half):
+    glVertex3f(x - half, y - half, z)
+    glVertex3f(x + half, y - half, z)
+    glVertex3f(x + half, y + half, z)
+    glVertex3f(x - half, y + half, z)
 
 
 def pin_profile():
@@ -329,12 +335,11 @@ def aim_direction():
 
 def draw_aim_guide():
     dx, dy = aim_direction()
-    glPointSize(6)
     glColor3f(1, 1, 0.3)
-    glBegin(GL_POINTS)
+    glBegin(GL_QUADS)
     for i in range(1, 13):
         distance = BALL_RADIUS + i * 25
-        glVertex3f(ball_x + dx * distance, ball_y + dy * distance, 1)
+        flat_square(ball_x + dx * distance, ball_y + dy * distance, 1, 3.0)
     glEnd()
 
     if hook != 0:
