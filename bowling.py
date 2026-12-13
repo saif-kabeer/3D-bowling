@@ -9,6 +9,7 @@ from OpenGL.GL import *
 from OpenGL.GLUT import *
 from OpenGL.GLU import *
 import math
+import random
 import time
 
 # Window size (the template uses 1000 x 800)
@@ -64,7 +65,11 @@ PIN_SLIDE_FRICTION = 300  # slow-down of an upright or tipping pin, units per se
 PIN_LYING_FRICTION = 650  # a pin lying on its side drags harder
 TIP_PER_SPEED = 0.45      # tipping speed (degrees per second) per unit/s of pin speed
 MIN_TIP_SPEED = 90        # slowest tipping speed of a knocked pin, degrees per second
-WOBBLE_SPEED = 60         # a pin pushed slower than this only wobbles and stays up
+FALL_SCATTER = 10         # a knocked pin falls up to this many degrees off its push direction
+YAW_PER_IMPULSE = 0.5     # spin on the lane (degrees per second) per unit of hit impulse
+MAX_YAW_SPEED = 540       # fastest a lying pin turns, degrees per second
+YAW_FRICTION = 600        # slows a turning pin, degrees per second squared
+WOBBLE_SPEED = 60        # a pin pushed slower than this only wobbles and stays up
 WOBBLE_MAX = 10           # biggest wobble, degrees
 WOBBLE_TIME = 0.8         # seconds for a wobble to die away
 TIP_GRAVITY = 700         # gravity speeds up the fall as the pin leans, degrees per second squared
@@ -703,6 +708,9 @@ def run_chain_reaction():
                 a["vy"] -= impulse * ny
                 b["vx"] += impulse * nx
                 b["vy"] += impulse * ny
+                for pin in (a, b):
+                    if not pin["standing"]:
+                        add_yaw(pin, impulse)   # already down: the hit turns it
                 knock_pin(a, (-nx, -ny))
                 knock_pin(b, (nx, ny))
 
@@ -859,9 +867,24 @@ def knock_pin(pin, push_dir):
 
     pin["standing"] = False
     pin["wobble_amount"] = 0.0
-    pin["fall_dir"] = unit(pin["vx"], pin["vy"], push_dir)
+    # Real pins never fall exactly along the push: scatter by up to FALL_SCATTER
+    fx, fy = unit(pin["vx"], pin["vy"], push_dir)
+    pin["fall_dir"] = rotate_dir(fx, fy, random.uniform(-FALL_SCATTER, FALL_SCATTER))
+    add_yaw(pin, speed)
     pin["fall_angle"] = 0.0
     pin["tip_speed"] = max(MIN_TIP_SPEED, speed * TIP_PER_SPEED)
+
+
+def rotate_dir(x, y, degrees):
+    """Turns a direction on the lane by degrees (positive = clockwise from above)."""
+    a = math.radians(degrees)
+    return (x * math.cos(a) + y * math.sin(a), -x * math.sin(a) + y * math.cos(a))
+
+
+def add_yaw(pin, impulse):
+    """An off-centre hit sets a knocked pin turning on the lane, either way."""
+    yaw = pin.get("yaw_speed", 0.0) + random.uniform(-1, 1) * impulse * YAW_PER_IMPULSE
+    pin["yaw_speed"] = max(-MAX_YAW_SPEED, min(MAX_YAW_SPEED, yaw))
 
 
 def wobble_envelope(pin):
@@ -889,7 +912,7 @@ def pins_moving():
                 return True
             continue
         if (math.hypot(pin["vx"], pin["vy"]) > 2 or pin["tip_speed"] != 0
-                or pin["fall_angle"] < 90):
+                or pin["fall_angle"] < 90 or pin.get("yaw_speed", 0.0) != 0):
             return True
     return False
 
@@ -928,6 +951,8 @@ def check_pin_hits():
             ball_vy -= impulse / BALL_MASS * ny
             pin["vx"] += impulse / PIN_MASS * nx
             pin["vy"] += impulse / PIN_MASS * ny
+            if not pin["standing"]:
+                add_yaw(pin, impulse / PIN_MASS)   # already down: the hit turns it
             knock_pin(pin, (nx, ny))
             ball_speed = math.hypot(ball_vx, ball_vy)
             dir_x, dir_y = unit(ball_vx, ball_vy, (dir_x, dir_y))
@@ -963,6 +988,13 @@ def step_pins(h):
                     pin["tip_speed"] *= -0.3   # small bounce off the lane
                 else:
                     pin["tip_speed"] = 0.0
+
+        # Yaw: once mostly down, the pin turns on the lane like a pinwheel
+        yaw = pin.get("yaw_speed", 0.0)
+        if yaw != 0 and pin["fall_angle"] > 45:
+            pin["fall_dir"] = rotate_dir(*pin["fall_dir"], yaw * h)
+            slow = YAW_FRICTION * h
+            pin["yaw_speed"] = 0.0 if abs(yaw) <= slow else yaw - math.copysign(slow, yaw)
 
         speed = math.hypot(pin["vx"], pin["vy"])
         if speed > 0:
