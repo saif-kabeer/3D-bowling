@@ -38,8 +38,10 @@ PIT_Y = 1000              # end of the lane (shortened so it stays inside the fa
 BALL_RADIUS = 12          # real ball is 8.5 in across
 BALL_START_Y = -40        # ball waits here, behind the foul line
 BALL_MOVE_STEP = 4        # how far one A/D press moves the ball sideways
-AIM_STEP = 1.5            # degrees per arrow key press
-MAX_AIM_ANGLE = 15        # the aim can turn at most this far from straight ahead
+AIM_STEP = 0.5            # degrees per arrow key press
+# Beyond about 4 degrees the ball leaves the lane before the pins
+# (tan(4) * 890 = 62 > LANE_HALF_WIDTH), so wider aims could only gutter
+MAX_AIM_ANGLE = 4
 POWER_STEP = 5            # percent per W/S press
 MIN_SPEED = 480           # ball speed at 0% power: just enough to reach the pins against friction
 MAX_SPEED = 900           # ball speed at 100% power
