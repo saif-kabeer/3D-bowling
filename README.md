@@ -28,6 +28,16 @@ The course's bundled `OpenGL` folder must be importable. If it sits in the folde
 $env:PYTHONPATH = ".."; python bowling.py
 ```
 
+## Screenshots
+
+The five camera views (top: Overview, Behind ball, Side; bottom: Pin deck, From the pit), as the ball reaches the pins:
+
+![Camera views at impact](screenshots/cameras-impact.png)
+
+The same views a moment later, as the pins scatter:
+
+![Camera views during the pin scatter](screenshots/cameras-scatter.png)
+
 ## Team and planned features
 
 | Team member | Features |
