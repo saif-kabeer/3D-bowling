@@ -1016,15 +1016,22 @@ def step_pins(h):
         pin["x"] += pin["vx"] * h
         pin["y"] += pin["vy"] * h
 
-        # Side walls of the pin deck
+        # Side walls of the pin deck and back wall of the pit. Both ends of the
+        # pin must stay inside, so a lying pin's head cannot poke through.
         wall = SIDE_WALL_X - PIN_RADIUS
-        if abs(pin["x"]) > wall:
-            pin["x"] = wall if pin["x"] > 0 else -wall
-            pin["vx"] *= -0.4
-        # Back wall of the pit
-        if pin["y"] > BACK_WALL_Y - PIN_RADIUS:
-            pin["y"] = BACK_WALL_Y - PIN_RADIUS
-            pin["vy"] *= -0.2
+        back = BACK_WALL_Y - PIN_RADIUS
+        ax, ay, bx, by = pin_footprint(pin)
+        past_side = max(abs(ax), abs(bx)) - wall
+        if past_side > 0:
+            side = 1 if (bx if abs(bx) > abs(ax) else ax) > 0 else -1
+            pin["x"] -= side * past_side
+            if pin["vx"] * side > 0:
+                pin["vx"] *= -0.4
+        past_back = max(ay, by) - back
+        if past_back > 0:
+            pin["y"] -= past_back
+            if pin["vy"] > 0:
+                pin["vy"] *= -0.2
 
         # Off the deck into a gutter or the pit: ease down to the lower floor
         if abs(pin["x"]) > LANE_HALF_WIDTH or pin["y"] > PIT_START_Y:
