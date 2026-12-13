@@ -41,7 +41,7 @@ BALL_MOVE_STEP = 4        # how far one A/D press moves the ball sideways
 AIM_STEP = 1.5            # degrees per arrow key press
 MAX_AIM_ANGLE = 15        # the aim can turn at most this far from straight ahead
 POWER_STEP = 5            # percent per W/S press
-MIN_SPEED = 300           # ball speed at 0% power, units per second
+MIN_SPEED = 480           # ball speed at 0% power: just enough to reach the pins against friction
 MAX_SPEED = 900           # ball speed at 100% power
 FRICTION = 120            # rolling friction slows the ball by this much per second
 
@@ -49,10 +49,23 @@ PIN_RADIUS = 7
 PIN_HEIGHT = 43           # real pin is 15 in tall
 PIN_SPACING = 34          # real pins are 12 in apart
 
-# A 16 lb ball is about 4.5 times heavier than a 3.5 lb pin, so a hit only
-# slows the ball a little and pushes it slightly off its line
-PIN_HIT_SPEED_KEEP = 0.85 # fraction of speed the ball keeps after a hit
-PIN_HIT_DEFLECT = 0.2     # how strongly a hit pushes the ball sideways
+# Pin physics. A 16 lb ball is about 4.5 times heavier than a 3.5 lb pin, so a
+# hit sends the pin flying and only slows the ball a little.
+BALL_MASS = 4.5
+PIN_MASS = 1.0
+BALL_PIN_BOUNCE = 0.6     # restitution: 1 = perfectly bouncy, 0 = no bounce
+PIN_PIN_BOUNCE = 0.5
+PIN_SLIDE_FRICTION = 300  # slow-down of an upright or tipping pin, units per second squared
+PIN_LYING_FRICTION = 650  # a pin lying on its side drags harder
+TIP_PER_SPEED = 0.45      # tipping speed (degrees per second) per unit/s of pin speed
+MIN_TIP_SPEED = 90        # even a light touch tips a pin over, degrees per second
+TIP_GRAVITY = 700         # gravity speeds up the fall as the pin leans, degrees per second squared
+PIN_REACH = PIN_HEIGHT * 0.85   # distance from the base to the centre of the head
+SIDE_WALL_X = LANE_HALF_WIDTH + GUTTER_WIDTH   # side walls of the pin deck
+PIT_START_Y = PIT_Y - 20  # the pit floor starts here (see draw_lane)
+BACK_WALL_Y = PIT_Y + 35  # back wall of the pit
+PHYSICS_STEP = 1 / 240    # small fixed steps, so fast objects cannot pass through each other
+SETTLE_TIMEOUT = 3.0      # longest wait for the pins to stop before the throw is scored
 RESET_DELAY = 1.5         # seconds between the end of a throw and the next ball
 
 # ---------------------------------------------------------------
@@ -67,7 +80,10 @@ ball_speed = 0.0          # units per second
 dir_x, dir_y = 0.0, 1.0   # unit direction the ball rolls in, fixed at release
 spin_angle = 0.0          # degrees the ball has turned while rolling
 ball_drop = 0.0           # how far the ball sits below the lane (GUTTER_DEPTH in a gutter)
-done_timer = 0.0          # seconds since the throw ended
+done_timer = 0.0          # seconds since the throw was scored
+went_gutter = False       # the ball dropped into a gutter during this throw
+throw_scored = False      # end_throw() has run for this throw
+settle_timer = 0.0        # seconds spent waiting for the pins to stop
 
 # Finger holes, as unit vectors from the ball centre (they make the spin visible)
 FINGER_HOLES = [(-0.25, -0.2, 0.95), (0.25, -0.2, 0.95), (0.0, 0.3, 0.95)]
@@ -103,11 +119,18 @@ def reset_pins():
             x = (i - row / 2) * PIN_SPACING
             y = HEAD_PIN_Y + row * row_gap
             pins.append({
-                "x": x,
+                "x": x,                   # base of the pin; it moves once the pin is hit
                 "y": y,
-                "standing": True,
+                "home_x": x,              # pin spot painted on the deck
+                "home_y": y,
+                "standing": True,         # False once the pin has been knocked
                 "fall_dir": (0.0, 0.0),   # unit vector the pin falls towards
                 "fall_angle": 0.0,        # 0 = upright, 90 = flat on the lane
+                "tip_speed": 0.0,         # degrees per second the pin is tipping at
+                "vx": 0.0,                # sliding velocity on the lane
+                "vy": 0.0,
+                "drop": 0.0,              # how far below the lane the pin sits
+                "drop_target": 0.0,       # GUTTER_DEPTH once it slides into a gutter or the pit
             })
 
 
@@ -211,7 +234,7 @@ def draw_lane():
     for i in range(-3, 4):
         glVertex3f(i * 12, -75, 0.5)
     for pin in pins:
-        glVertex3f(pin["x"], pin["y"], 0.5)
+        glVertex3f(pin["home_x"], pin["home_y"], 0.5)
     glEnd()
 
 
@@ -247,7 +270,8 @@ def draw_pin_model(pin):
     glPushMatrix()
     angle = pin["fall_angle"] if not pin["standing"] else 0.0
     fx, fy = pin["fall_dir"]
-    glTranslatef(pin["x"], pin["y"], pin_lift(math.radians(angle)))
+    glTranslatef(pin["x"], pin["y"],
+                 pin_lift(math.radians(angle)) - pin.get("drop", 0.0))
     if angle > 0 and (fx != 0 or fy != 0):
         glRotatef(angle, -fy, fx, 0)
 
@@ -284,7 +308,7 @@ def draw_pins(behind_ball=True):
         half = PIN_HEIGHT / 2
         x = pin["x"] + fx * half * math.sin(angle)
         y = pin["y"] + fy * half * math.sin(angle)
-        z = half * math.cos(angle) + pin_lift(angle)
+        z = half * math.cos(angle) + pin_lift(angle) - pin.get("drop", 0.0)
         depth = view_depth(x, y, z)
         if (depth >= ball_depth) == behind_ball:
             objects.append((depth, pin))
@@ -463,8 +487,11 @@ def restart_game():
     global score, round_num, throws_remaining, message, message_timer
     global game_over, ball_x, ball_y, ball_speed, dir_x, dir_y, ball_state
     global pins_standing_at_throw_start, ball_drop, spin_angle, done_timer
-    global next_round_pending
+    global next_round_pending, went_gutter, throw_scored, settle_timer
 
+    went_gutter = False
+    throw_scored = False
+    settle_timer = 0.0
     score = 0
     round_num = 1
     throws_remaining = 2
@@ -526,7 +553,10 @@ def setupCamera():
 def reset_ball():
     """Puts the ball back on the start line, ready to aim."""
     global ball_x, ball_y, ball_speed, ball_state, dir_x, dir_y
-    global spin_angle, ball_drop, done_timer
+    global spin_angle, ball_drop, done_timer, went_gutter, throw_scored, settle_timer
+    went_gutter = False
+    throw_scored = False
+    settle_timer = 0.0
     ball_x = 0.0
     ball_y = BALL_START_Y
     ball_speed = 0.0
@@ -540,29 +570,55 @@ def reset_ball():
 # >>> MUHIB Feature 7: chain reaction
 def run_chain_reaction():
     """
-    A falling pin knocks down nearby standing pins within a limited distance
-    along its fall direction. Each pin can be knocked down only once per throw
-    (a pin is removed from the standing list the moment it is hit).
+    Pin-to-pin collisions. A sliding pin, or the body of a tipping pin as it
+    sweeps down, knocks over any pin it touches. The chain now spreads at the
+    speed the pins really move, instead of all in one frame.
+    Each pin is treated as a line on the lane (its "footprint") with a radius.
     """
-    for p in pins:
-        if p["standing"]:
-            continue  # only already-fallen pins propagate the chain
-        fx, fy = p["fall_dir"]
-        for q in pins:
-            if q is p or not q["standing"]:
+    active = [p for p in pins if not p.get("cleared", False)]
+    touch = 2 * PIN_RADIUS
+    for i, a in enumerate(active):
+        for b in active[i + 1:]:
+            if a["standing"] and b["standing"]:
+                continue  # two untouched pins never move into each other
+            if a["drop_target"] != b["drop_target"]:
+                continue  # one is in a gutter or the pit, the other on the deck
+            dist, pa, ta, pb, tb = footprint_contact(a, b)
+            if dist >= touch:
                 continue
-            dx = q["x"] - p["x"]
-            dy = q["y"] - p["y"]
-            dist = math.hypot(dx, dy)
-            if dist == 0:
-                continue
-            # Project the separation onto the fall direction: only pins "ahead"
-            # of the falling pin (and within a limited distance) get knocked over.
-            proj = dx * fx + dy * fy
-            if 0 < proj < 48 and dist < 55:
-                q["standing"] = False
-                q["fall_dir"] = (fx, fy)
-                q["fall_angle"] = 0.0
+
+            # Normal from a to b at the contact
+            if dist > 0:
+                nx, ny = (pb[0] - pa[0]) / dist, (pb[1] - pa[1]) / dist
+            else:
+                nx, ny = unit(b["x"] - a["x"], b["y"] - a["y"], (0.0, 1.0))
+
+            # Equal masses: the impulse splits the closing speed between them
+            avx, avy = point_velocity(a, ta)
+            bvx, bvy = point_velocity(b, tb)
+            closing = (avx - bvx) * nx + (avy - bvy) * ny
+            if closing > 0:
+                impulse = (1 + PIN_PIN_BOUNCE) * closing / 2
+                a["vx"] -= impulse * nx
+                a["vy"] -= impulse * ny
+                b["vx"] += impulse * nx
+                b["vy"] += impulse * ny
+                knock_pin(a, (-nx, -ny))
+                knock_pin(b, (nx, ny))
+
+            # Push them apart so they do not overlap. An untouched pin stays put.
+            overlap = touch - dist
+            if a["standing"]:
+                b["x"] += nx * overlap
+                b["y"] += ny * overlap
+            elif b["standing"]:
+                a["x"] -= nx * overlap
+                a["y"] -= ny * overlap
+            else:
+                a["x"] -= nx * overlap / 2
+                a["y"] -= ny * overlap / 2
+                b["x"] += nx * overlap / 2
+                b["y"] += ny * overlap / 2
 # <<< MUHIB
 
 
@@ -580,7 +636,7 @@ def end_throw():
     score += pins_down
 
     # Decide the on-screen message
-    if ball_state == "gutter":
+    if went_gutter and pins_down == 0:
         message = "Gutter!"
     elif throws_remaining == 2 and pins_down == 10:
         message = "Strike!"
@@ -618,76 +674,250 @@ def start_next_round():
 # <<< MUHIB
 
 
+def unit(x, y, fallback):
+    """Unit vector along (x, y), or fallback when it has no length."""
+    length = math.hypot(x, y)
+    if length == 0:
+        return fallback
+    return x / length, y / length
+
+
+def closest_on_segment(px, py, ax, ay, bx, by):
+    """Closest point to p on the segment a-b, and how far along it is (0..1)."""
+    dx, dy = bx - ax, by - ay
+    length_sq = dx * dx + dy * dy
+    t = 0.0
+    if length_sq > 0:
+        t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+    return ax + t * dx, ay + t * dy, t
+
+
+def pin_footprint(pin):
+    """
+    The pin seen from above, as a segment from its base to its head.
+    Upright it is a single point; as it tips the head moves out along fall_dir.
+    """
+    angle = 0.0 if pin["standing"] else math.radians(pin["fall_angle"])
+    reach = PIN_REACH * math.sin(angle)
+    fx, fy = pin["fall_dir"]
+    return pin["x"], pin["y"], pin["x"] + fx * reach, pin["y"] + fy * reach
+
+
+def footprint_contact(a, b):
+    """
+    Nearest points of two pin footprints: (distance, point on a, t on a,
+    point on b, t on b). Checking each end against the other segment is
+    close enough at pin size.
+    """
+    ax1, ay1, ax2, ay2 = pin_footprint(a)
+    bx1, by1, bx2, by2 = pin_footprint(b)
+    best = None
+    for t, px, py in ((0.0, ax1, ay1), (1.0, ax2, ay2)):
+        cx, cy, tb = closest_on_segment(px, py, bx1, by1, bx2, by2)
+        d = math.hypot(cx - px, cy - py)
+        if best is None or d < best[0]:
+            best = (d, (px, py), t, (cx, cy), tb)
+    for t, px, py in ((0.0, bx1, by1), (1.0, bx2, by2)):
+        cx, cy, ta = closest_on_segment(px, py, ax1, ay1, ax2, ay2)
+        d = math.hypot(cx - px, cy - py)
+        if d < best[0]:
+            best = (d, (cx, cy), ta, (px, py), t)
+    return best
+
+
+def point_velocity(pin, t):
+    """
+    Velocity on the lane of the point t of the way from the base to the head.
+    A tipping pin's body sweeps forward: speed = angular speed * height * cos(angle).
+    """
+    if pin["standing"]:
+        return 0.0, 0.0
+    angle = math.radians(pin["fall_angle"])
+    sweep = math.radians(pin["tip_speed"]) * t * PIN_REACH * math.cos(angle)
+    fx, fy = pin["fall_dir"]
+    return pin["vx"] + fx * sweep, pin["vy"] + fy * sweep
+
+
+def knock_pin(pin, push_dir):
+    """
+    First hit on a pin: it starts tipping the way it is moving.
+    A harder hit tips it faster.
+    """
+    if not pin["standing"]:
+        return
+    pin["standing"] = False
+    speed = math.hypot(pin["vx"], pin["vy"])
+    pin["fall_dir"] = unit(pin["vx"], pin["vy"], push_dir)
+    pin["fall_angle"] = 0.0
+    pin["tip_speed"] = max(MIN_TIP_SPEED, speed * TIP_PER_SPEED)
+
+
+def pins_moving():
+    """True while any knocked pin is still sliding, tipping or settling."""
+    for pin in pins:
+        if pin["standing"] or pin.get("cleared", False):
+            continue
+        if (math.hypot(pin["vx"], pin["vy"]) > 2 or pin["tip_speed"] != 0
+                or pin["fall_angle"] < 90):
+            return True
+    return False
+
+
 def check_pin_hits():
     """
     Feature 3: ball-pin collision on the lane plane.
-    They touch when the distance between centres is less than the sum of the radii.
-    Comparing squared values avoids a square root on every frame.
-    >>> MUHIB Feature 7: after a hit, run the chain reaction.
+    The ball touches a pin when its centre is within BALL_RADIUS + PIN_RADIUS of
+    the pin's footprint, so it also hits pins that are tipping or lying down.
+    The bounce conserves momentum: the 4.5x heavier ball sends the pin flying
+    and only slows down and bends a little.
     """
-    global ball_speed, dir_x, dir_y
+    global ball_speed, dir_x, dir_y, ball_x, ball_y
     touch = BALL_RADIUS + PIN_RADIUS
 
     for pin in pins:
-        if not pin["standing"]:
-            continue  # a pin can only be hit once
-        dx = pin["x"] - ball_x
-        dy = pin["y"] - ball_y
-        dist_sq = dx * dx + dy * dy
-        if dist_sq >= touch * touch:
+        if pin.get("cleared", False) or pin["drop_target"] > 0:
+            continue
+        ax, ay, bx, by = pin_footprint(pin)
+        cx, cy, t = closest_on_segment(ball_x, ball_y, ax, ay, bx, by)
+        dist = math.hypot(cx - ball_x, cy - ball_y)
+        if dist >= touch:
             continue
 
         # Unit vector from the ball to the pin: the pin is pushed this way
-        dist = math.sqrt(dist_sq)
-        if dist == 0:
-            nx, ny = dir_x, dir_y
-        else:
-            nx, ny = dx / dist, dy / dist
+        nx, ny = unit(cx - ball_x, cy - ball_y, (dir_x, dir_y))
 
-        pin["standing"] = False
-        pin["fall_dir"] = (nx, ny)
-        pin["fall_angle"] = 0.0   # >>> MUHIB Feature 7: start the fall animation
+        ball_vx, ball_vy = dir_x * ball_speed, dir_y * ball_speed
+        pin_vx, pin_vy = point_velocity(pin, t)
+        closing = (ball_vx - pin_vx) * nx + (ball_vy - pin_vy) * ny
+        if closing > 0:
+            # Impulse for a bounce between two masses with restitution e:
+            # J = (1 + e) * closing speed / (1/M + 1/m)
+            impulse = (1 + BALL_PIN_BOUNCE) * closing / (1 / BALL_MASS + 1 / PIN_MASS)
+            ball_vx -= impulse / BALL_MASS * nx
+            ball_vy -= impulse / BALL_MASS * ny
+            pin["vx"] += impulse / PIN_MASS * nx
+            pin["vy"] += impulse / PIN_MASS * ny
+            knock_pin(pin, (nx, ny))
+            ball_speed = math.hypot(ball_vx, ball_vy)
+            dir_x, dir_y = unit(ball_vx, ball_vy, (dir_x, dir_y))
 
-        # The ball loses some speed and bends away from the pin it hit
-        ball_speed *= PIN_HIT_SPEED_KEEP
-        dir_x -= nx * PIN_HIT_DEFLECT
-        dir_y -= ny * PIN_HIT_DEFLECT
-        length = math.sqrt(dir_x * dir_x + dir_y * dir_y)
-        dir_x, dir_y = dir_x / length, dir_y / length
+        # The heavy ball does not get pushed back: move the pin out of it
+        overlap = touch - dist
+        pin["x"] += nx * overlap
+        pin["y"] += ny * overlap
 
-    # >>> MUHIB Feature 7: let newly fallen pins knock over their neighbours
+
+def step_pins(h):
+    """
+    Feature 6: moves every knocked pin forward by h seconds.
+    Tipping: gravity speeds up the fall as the pin leans (like an inverted
+    pendulum); it bounces a little when it lands, then settles flat.
+    Sliding: constant friction, harder once the pin lies down. Pins bounce off
+    the side walls and the back of the pit, and drop into gutters and the pit.
+    """
+    for pin in pins:
+        if pin["standing"] or pin.get("cleared", False):
+            continue
+
+        if pin["fall_angle"] < 90 or pin["tip_speed"] != 0:
+            pin["tip_speed"] += TIP_GRAVITY * math.sin(math.radians(pin["fall_angle"])) * h
+            pin["fall_angle"] += pin["tip_speed"] * h
+            if pin["fall_angle"] >= 90:
+                pin["fall_angle"] = 90.0
+                if pin["tip_speed"] > 60:
+                    pin["tip_speed"] *= -0.3   # small bounce off the lane
+                else:
+                    pin["tip_speed"] = 0.0
+
+        speed = math.hypot(pin["vx"], pin["vy"])
+        if speed > 0:
+            friction = PIN_LYING_FRICTION if pin["fall_angle"] > 80 else PIN_SLIDE_FRICTION
+            keep = max(0.0, speed - friction * h) / speed
+            pin["vx"] *= keep
+            pin["vy"] *= keep
+        pin["x"] += pin["vx"] * h
+        pin["y"] += pin["vy"] * h
+
+        # Side walls of the pin deck
+        wall = SIDE_WALL_X - PIN_RADIUS
+        if abs(pin["x"]) > wall:
+            pin["x"] = wall if pin["x"] > 0 else -wall
+            pin["vx"] *= -0.4
+        # Back wall of the pit
+        if pin["y"] > BACK_WALL_Y - PIN_RADIUS:
+            pin["y"] = BACK_WALL_Y - PIN_RADIUS
+            pin["vy"] *= -0.2
+
+        # Off the deck into a gutter or the pit: ease down to the lower floor
+        if abs(pin["x"]) > LANE_HALF_WIDTH or pin["y"] > PIT_START_Y:
+            pin["drop_target"] = GUTTER_DEPTH
+        pin["drop"] += (pin["drop_target"] - pin["drop"]) * min(1.0, h * 15)
+
+    # >>> MUHIB Feature 7: pins knock over their neighbours
     run_chain_reaction()
 
 
-def animate_pin_falls(dt):
-    """Feature 6: animate falls and clear only their visual representation."""
-    # update() calls this before advancing its existing throw-reset timer.
-    # Hide previous-throw pins at the reset boundary without modifying reset_ball.
+def step_ball(h):
+    """Moves the rolling ball forward by h seconds."""
+    global ball_x, ball_y, ball_speed, ball_state, spin_angle
+    global dir_x, dir_y, ball_drop, went_gutter
+
+    # Rolling friction: a constant slow-down (deceleration), never below zero
+    ball_speed = max(0.0, ball_speed - FRICTION * h)
+
+    # distance = speed * time, split along the direction vector
+    ball_x += dir_x * ball_speed * h
+    ball_y += dir_y * ball_speed * h
+
+    # Rolling without slipping: v = w * r, so the angle turned is distance / r (radians)
+    spin_angle += math.degrees(ball_speed * h / BALL_RADIUS)
+
+    # Feature 3: once the ball's centre passes the lane edge it drops into
+    # the gutter, which guides it straight to the pit past the pins
+    if ball_state == "rolling" and abs(ball_x) > LANE_HALF_WIDTH:
+        ball_state = "gutter"
+        went_gutter = True
+        dir_x, dir_y = 0.0, 1.0
+
+    ease = min(1.0, h * 12)   # about 0.2 s to settle into the gutter or pit
+    if ball_state == "gutter":
+        # Slide to the middle of the gutter and sink to its floor
+        side = 1 if ball_x > 0 else -1
+        ball_x += (side * (LANE_HALF_WIDTH + GUTTER_WIDTH / 2) - ball_x) * ease
+        ball_drop += (GUTTER_DEPTH - ball_drop) * ease
+
+    # Into the pit: drop to its floor and stop against the back wall
+    if ball_y > PIT_START_Y:
+        ball_drop += (GUTTER_DEPTH - ball_drop) * ease
+        if ball_y >= BACK_WALL_Y - BALL_RADIUS:
+            ball_y = BACK_WALL_Y - BALL_RADIUS
+            ball_speed = 0.0
+
+    if ball_state == "rolling":
+        check_pin_hits()
+
+
+def clear_old_pins(dt):
+    """Feature 6: hide knocked pins when the next ball is set up (the sweep)."""
     clearing = (ball_state == "aiming" or
-                (ball_state == "done" and done_timer + dt >= RESET_DELAY))
-    for pin in pins:
-        if pin["standing"]:
-            continue
-        if clearing:
-            pin["cleared"] = True
-        if pin.get("cleared", False) or pin["fall_angle"] >= 90.0:
-            continue
-        elapsed = pin.get("fall_elapsed", 0.0) + max(0.0, dt)
-        pin["fall_elapsed"] = elapsed
-        progress = min(1.0, elapsed / 0.75)
-        pin["fall_angle"] = 90.0 * progress * progress
+                (ball_state == "done" and throw_scored
+                 and done_timer + dt >= RESET_DELAY))
+    if clearing:
+        for pin in pins:
+            if not pin["standing"]:
+                pin["cleared"] = True
 
 
 def update(dt):
     """
     Moves everything forward by dt seconds. Game logic goes here, drawing does not.
-    >>> MUHIB Feature 7/8: pin-fall animation runs here.
+    Physics runs in small fixed steps so a fast ball or pin cannot skip past
+    another object between frames.
     """
-    global ball_x, ball_y, ball_speed, ball_state, spin_angle
-    global dir_x, dir_y, ball_drop, done_timer, message, message_timer
+    global ball_state, done_timer, message, message_timer
+    global throw_scored, settle_timer
 
-    # >>> MUHIB Feature 7: animate pins falling
-    animate_pin_falls(dt)
+    clear_old_pins(dt)
 
     # Hide the result message once its time is up
     if message_timer > 0:
@@ -695,41 +925,33 @@ def update(dt):
         if message_timer <= 0:
             message = ""
 
+    if ball_state != "aiming":
+        steps = max(1, int(math.ceil(dt / PHYSICS_STEP)))
+        h = dt / steps
+        for _ in range(steps):
+            if ball_state in ("rolling", "gutter"):
+                step_ball(h)
+            step_pins(h)
+
     if ball_state in ("rolling", "gutter"):
-        # Rolling friction: a constant slow-down (deceleration), never below zero
-        ball_speed = max(0.0, ball_speed - FRICTION * dt)
-
-        # distance = speed * time, split along the direction vector
-        ball_x += dir_x * ball_speed * dt
-        ball_y += dir_y * ball_speed * dt
-
-        # Rolling without slipping: v = w * r, so the angle turned is distance / r (radians)
-        spin_angle += math.degrees(ball_speed * dt / BALL_RADIUS)
-
-        # Feature 3: once the ball's centre passes the lane edge it drops into
-        # the gutter, which guides it straight to the pit past the pins
-        if ball_state == "rolling" and abs(ball_x) > LANE_HALF_WIDTH:
-            ball_state = "gutter"
-            side = 1 if ball_x > 0 else -1
-            ball_x = side * (LANE_HALF_WIDTH + GUTTER_WIDTH / 2)
-            ball_drop = GUTTER_DEPTH
-            dir_x, dir_y = 0.0, 1.0
-
-        if ball_state == "rolling":
-            check_pin_hits()
-
-        # The throw is over when the ball stops or falls into the pit
-        if ball_speed == 0 or ball_y > PIT_Y:
+        # The ball is finished once it stops (on the lane or in the pit)
+        if ball_speed == 0:
             ball_state = "done"
-            end_throw()
 
     elif ball_state == "done":
-        # Short pause so the player sees the result, then the next ball
-        done_timer += dt
-        if done_timer >= RESET_DELAY:
-            if next_round_pending:
-                start_next_round()
-            reset_ball()
+        if not throw_scored:
+            # >>> MUHIB Feature 8: score once the pins have stopped moving
+            settle_timer += dt
+            if not pins_moving() or settle_timer >= SETTLE_TIMEOUT:
+                end_throw()
+                throw_scored = True
+        else:
+            # Short pause so the player sees the result, then the next ball
+            done_timer += dt
+            if done_timer >= RESET_DELAY:
+                if next_round_pending:
+                    start_next_round()
+                reset_ball()
 
 
 def idle():
