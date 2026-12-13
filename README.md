@@ -44,7 +44,7 @@ $env:PYTHONPATH = ".."; python bowling.py
 | Left / Right arrows | Adjust aiming direction (up to 4 degrees) |
 | Q / E | Hook spin left / right |
 | Spacebar | Start the power meter; press again to throw |
-| C | Switch camera |
+| C | Cycle camera: Behind ball (start), Side, Pin deck, From the pit, Overview |
 | R | Restart game |
 
 ## Coordinates and sizes

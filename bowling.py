@@ -21,8 +21,9 @@ camera_pos = (0, -260, 80)
 CAMERA_TARGET_Y = 520     # the camera looks at this point down the lane
 fovY = 36  # Field of view: narrower zooms in, so the far pins look bigger
 
-# Camera mode: 0 = overview (behind, high), 1 = behind-the-ball
-camera_mode = 0
+# Camera views, cycled with C. The game opens in the behind-the-ball view.
+CAMERA_NAMES = ["Overview", "Behind ball", "Side", "Pin deck", "From the pit"]
+camera_mode = 1
 
 # ---------------------------------------------------------------
 # Lane layout. z is up, the lane runs along +y, x is left/right.
@@ -581,11 +582,11 @@ def mouseListener(button, state, x, y):
 
 def toggle_camera():
     """
-    >>> MUHIB Feature 9 hook / Siam Feature 5: switch between overview and
-    behind-the-ball camera. Siam's setupCamera() reads camera_mode.
+    >>> MUHIB Feature 9 hook / Siam Feature 5: step to the next camera view
+    in CAMERA_NAMES. Siam's setupCamera() reads camera_mode.
     """
     global camera_mode
-    camera_mode = 1 - camera_mode
+    camera_mode = (camera_mode + 1) % len(CAMERA_NAMES)
 
 
 def restart_game():
@@ -638,6 +639,20 @@ def camera_view():
         eye = (ball_x - dx * 220, track_y - dy * 220, 92)
         target = (ball_x + dx * 430, track_y + dy * 430, 5)
         return eye, target, 44
+    if camera_mode == 2:
+        # Side: follows the ball from beside the lane, like a TV side camera
+        track_y = max(BALL_START_Y, min(ball_y, HEAD_PIN_Y))
+        eye = (-300, track_y - 90, 115)
+        target = (0, track_y + 110, 0)
+        return eye, target, 46
+    if camera_mode == 3:
+        # Pin deck: steep view over the pins, to watch the scatter up close
+        return (0, HEAD_PIN_Y - 170, 260), (0, HEAD_PIN_Y + 60, 0), 50
+    if camera_mode == 4:
+        # From the pit: behind and above the back wall, looking back up the
+        # lane, so the pins sit in the foreground as the ball comes at them.
+        # The wall is drawn first, so everything in front paints over it.
+        return (0, PIT_Y + 120, 160), (0, HEAD_PIN_Y - 73, 0), 50
     # The high overview frames the approach and pin deck together.
     return (0, -390, 740), (0, 330, 0), 54
 
@@ -1304,6 +1319,7 @@ def showScreen():
         draw_text(10, 620, "Hook: none")
     else:
         draw_text(10, 620, f"Hook: {abs(hook)}% {'right' if hook > 0 else 'left'}")
+    draw_text(10, 590, f"Camera: {CAMERA_NAMES[camera_mode]} (C to change)")
     draw_text(10, 710, f"Score: {score}")
     draw_text(10, 680, f"Round: {round_num} / {max_rounds}")
     draw_text(10, 650, f"Throws: {throws_remaining}")
