@@ -74,7 +74,16 @@ PIT_START_Y = PIT_Y - 20  # the pit floor starts here (see draw_lane)
 BACK_WALL_Y = PIT_Y + 35  # back wall of the pit
 PHYSICS_STEP = 1 / 240    # small fixed steps, so fast objects cannot pass through each other
 SETTLE_TIMEOUT = 3.0      # longest wait for the pins to stop before the throw is scored
-RESET_DELAY = 1.5         # seconds between the end of a throw and the next ball
+# Pinsetter: after a throw is scored it lifts the standing pins, sweeps the
+# knocked ones into the pit, then lowers the pins (or a fresh rack) back down
+SWEEP_HOLD = 0.4          # seconds to look at the result first
+LIFT_TIME = 0.3           # standing pins rise while the sweep bar comes down
+SWEEP_TIME = 0.5          # the bar pushes the knocked pins into the pit
+LOWER_TIME = 0.35         # pins come back down onto the deck
+LIFT_HEIGHT = 60          # how high the standing pins are lifted
+SWEEP_START_Y = HEAD_PIN_Y - 50
+BAR_HIGH_Z = 70           # height of the bar when it is out of the way
+RESET_DELAY = SWEEP_HOLD + LIFT_TIME + SWEEP_TIME + LOWER_TIME   # 1.55 s to the next ball
 
 # ---------------------------------------------------------------
 # Shared game state (used by all three team members' features)
@@ -93,6 +102,10 @@ done_timer = 0.0          # seconds since the throw was scored
 went_gutter = False       # the ball dropped into a gutter during this throw
 throw_scored = False      # end_throw() has run for this throw
 settle_timer = 0.0        # seconds spent waiting for the pins to stop
+bar_visible = False       # pinsetter sweep bar
+bar_y = SWEEP_START_Y
+bar_z = BAR_HIGH_Z
+rack_swapped = False      # knocked pins are gone (and a fresh rack set) this reset
 
 # Finger holes, as unit vectors from the ball centre (they make the spin visible)
 FINGER_HOLES = [(-0.25, -0.2, 0.95), (0.25, -0.2, 0.95), (0.0, 0.3, 0.95)]
@@ -287,7 +300,8 @@ def draw_pin_model(pin):
         angle = pin["fall_angle"]
         fx, fy = pin["fall_dir"]
     glTranslatef(pin["x"], pin["y"],
-                 pin_lift(math.radians(angle)) - pin.get("drop", 0.0))
+                 pin_lift(math.radians(angle)) - pin.get("drop", 0.0)
+                 + pin.get("lift", 0.0))
     if angle > 0 and (fx != 0 or fy != 0):
         glRotatef(angle, -fy, fx, 0)
 
@@ -324,12 +338,31 @@ def draw_pins(behind_ball=True):
         half = PIN_HEIGHT / 2
         x = pin["x"] + fx * half * math.sin(angle)
         y = pin["y"] + fy * half * math.sin(angle)
-        z = half * math.cos(angle) + pin_lift(angle) - pin.get("drop", 0.0)
+        z = (half * math.cos(angle) + pin_lift(angle) - pin.get("drop", 0.0)
+             + pin.get("lift", 0.0))
         depth = view_depth(x, y, z)
         if (depth >= ball_depth) == behind_ball:
             objects.append((depth, pin))
+    # The sweep bar is sorted with the pins so it hides the right ones
+    if bar_visible:
+        depth = view_depth(0, bar_y, bar_z + 9)
+        if (depth >= ball_depth) == behind_ball:
+            objects.append((depth, None))
     for _, pin in sorted(objects, key=lambda item: item[0], reverse=True):
-        draw_pin_model(pin)
+        if pin is None:
+            draw_sweep_bar()
+        else:
+            draw_pin_model(pin)
+
+
+def draw_sweep_bar():
+    """Feature 6: the pinsetter's sweep bar, a long box across the pin deck."""
+    glPushMatrix()
+    glTranslatef(0, bar_y, bar_z + 9)
+    glScalef(2 * SIDE_WALL_X, 4, 18)
+    glColor3f(0.30, 0.32, 0.36)
+    glutSolidCube(1)
+    glPopMatrix()
 
 
 def aim_direction():
@@ -554,6 +587,7 @@ def restart_game():
 
     global hook
     hook = 0
+    reset_pinsetter()
     went_gutter = False
     throw_scored = False
     settle_timer = 0.0
@@ -619,6 +653,7 @@ def reset_ball():
     """Puts the ball back on the start line, ready to aim."""
     global ball_x, ball_y, ball_speed, ball_state, dir_x, dir_y
     global spin_angle, ball_drop, done_timer, went_gutter, throw_scored, settle_timer
+    reset_pinsetter()
     went_gutter = False
     throw_scored = False
     settle_timer = 0.0
@@ -1003,15 +1038,82 @@ def step_ball(h):
         check_pin_hits()
 
 
-def clear_old_pins(dt):
-    """Feature 6: hide knocked pins when the next ball is set up (the sweep)."""
-    clearing = (ball_state == "aiming" or
-                (ball_state == "done" and throw_scored
-                 and done_timer + dt >= RESET_DELAY))
-    if clearing:
+def clear_old_pins():
+    """Feature 6: knocked pins never stay on the deck once the next ball is ready."""
+    if ball_state == "aiming":
         for pin in pins:
             if not pin["standing"]:
                 pin["cleared"] = True
+
+
+def ease(u):
+    """Ease-in-out (smoothstep): starts and ends gently, never moves linearly."""
+    u = max(0.0, min(1.0, u))
+    return u * u * (3 - 2 * u)
+
+
+def reset_pinsetter():
+    global bar_visible, bar_y, bar_z, rack_swapped
+    bar_visible = False
+    bar_y = SWEEP_START_Y
+    bar_z = BAR_HIGH_Z
+    rack_swapped = False
+
+
+def run_pinsetter(t):
+    """
+    Feature 6: the reset after a scored throw, t seconds in.
+    hold -> lift standing pins as the bar comes down -> sweep -> lower pins.
+    """
+    global bar_visible, bar_y, bar_z, rack_swapped, ball_y
+    lift_start = SWEEP_HOLD
+    sweep_start = lift_start + LIFT_TIME
+    lower_start = sweep_start + SWEEP_TIME
+
+    if t < lift_start:
+        return
+
+    bar_visible = True
+    if t < sweep_start:
+        u = ease((t - lift_start) / LIFT_TIME)
+        set_standing_lift(LIFT_HEIGHT * u)
+        bar_y, bar_z = SWEEP_START_Y, BAR_HIGH_Z * (1 - u)
+        return
+
+    if t < lower_start:
+        set_standing_lift(LIFT_HEIGHT)
+        bar_z = 0.0
+        bar_y = SWEEP_START_Y + (PIT_Y + 15 - SWEEP_START_Y) * ease((t - sweep_start) / SWEEP_TIME)
+        # Push everything lying in front of the bar towards the pit
+        front = bar_y + 2
+        for pin in pins:
+            if pin["standing"] or pin.get("cleared", False):
+                continue
+            ax, ay, bx, by = pin_footprint(pin)
+            nearest = min(ay, by) - PIN_RADIUS
+            if nearest < front and pin["y"] > SWEEP_START_Y - PIN_HEIGHT:
+                pin["y"] += front - nearest
+        if SWEEP_START_Y - BALL_RADIUS < ball_y < front + BALL_RADIUS:
+            ball_y = front + BALL_RADIUS
+        return
+
+    if not rack_swapped:
+        rack_swapped = True
+        for pin in pins:
+            if not pin["standing"]:
+                pin["cleared"] = True
+        if next_round_pending:
+            start_next_round()   # >>> MUHIB Feature 8: a fresh rack comes down
+            set_standing_lift(LIFT_HEIGHT)
+    u = ease((t - lower_start) / LOWER_TIME)
+    set_standing_lift(LIFT_HEIGHT * (1 - u))
+    bar_z = BAR_HIGH_Z * u
+
+
+def set_standing_lift(height):
+    for pin in pins:
+        if pin["standing"]:
+            pin["lift"] = height
 
 
 def update(dt):
@@ -1023,7 +1125,7 @@ def update(dt):
     global ball_state, done_timer, message, message_timer
     global throw_scored, settle_timer
 
-    clear_old_pins(dt)
+    clear_old_pins()
 
     # Hide the result message once its time is up
     if message_timer > 0:
@@ -1052,11 +1154,11 @@ def update(dt):
                 end_throw()
                 throw_scored = True
         else:
-            # Short pause so the player sees the result, then the next ball
+            # Feature 6: the pinsetter clears the deck, then the next ball
             done_timer += dt
+            run_pinsetter(done_timer)
             if done_timer >= RESET_DELAY:
-                if next_round_pending:
-                    start_next_round()
+                set_standing_lift(0.0)
                 reset_ball()
 
 
