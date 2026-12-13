@@ -43,7 +43,7 @@ AIM_STEP = 0.5            # degrees per arrow key press
 # Beyond about 4 degrees the ball leaves the lane before the pins
 # (tan(4) * 890 = 62 > LANE_HALF_WIDTH), so wider aims could only gutter
 MAX_AIM_ANGLE = 4
-POWER_STEP = 5            # percent per W/S press
+POWER_METER_PERIOD = 1.2  # seconds for the power meter to go 0 -> 100 -> 0
 HOOK_STEP = 20            # percent per Q/E press
 HOOK_START_Y = 470        # the ball skids straight on the oiled front of the lane, then hooks
 HOOK_ACCEL = 300          # sideways acceleration at 100% hook, units per second squared
@@ -98,6 +98,8 @@ ball_y = BALL_START_Y
 aim_angle = 0.0           # degrees, 0 = straight down the lane, negative = left
 power = 50                # shot power in percent, 0..100
 hook = 0                  # side spin in percent, -100 (curves left) .. 100 (curves right)
+meter_active = False      # the power meter is swinging, waiting for the release
+meter_time = 0.0          # seconds since the meter started
 ball_state = "aiming"     # "aiming", "rolling", "gutter" or "done"
 ball_speed = 0.0          # units per second
 dir_x, dir_y = 0.0, 1.0   # unit direction the ball rolls in, fixed at release
@@ -493,13 +495,14 @@ def draw_ball():
 
 def keyboardListener(key, x, y):
     """
-    Handles normal keys: A/D position, W/S power, Space throw, C camera, R restart.
+    Handles normal keys: A/D position, Q/E hook, Space power meter and throw,
+    C camera, R restart.
     >>> MUHIB Feature 9: R now restarts at any time; C toggles camera at any time.
-    A/D/W/S/Space still only work while aiming.
+    A/D/Q/E/Space still only work while aiming.
     """
     global ball_x, power, ball_state, ball_speed, dir_x, dir_y, hook
     global score, round_num, throws_remaining, message, message_timer, game_over
-    global pins_standing_at_throw_start
+    global pins_standing_at_throw_start, meter_active, meter_time
     key = key.lower()  # so the keys still work with Caps Lock on
 
     # >>> MUHIB Feature 9: restart works from any state
@@ -516,6 +519,24 @@ def keyboardListener(key, x, y):
     if ball_state != "aiming" or game_over:
         return
 
+    # Feature 2: the first Space starts the power meter, the second one
+    # releases the ball at the power showing. Direction and speed are fixed from then on.
+    if key == b' ':
+        if not meter_active:
+            meter_active = True
+            meter_time = 0.0
+            power = 0
+        else:
+            meter_active = False
+            dir_x, dir_y = aim_direction()
+            ball_speed = MIN_SPEED + power / 100 * (MAX_SPEED - MIN_SPEED)
+            ball_state = "rolling"
+        return
+
+    # Once the meter is running the shot is committed
+    if meter_active:
+        return
+
     # Feature 1: move the ball left (A) or right (D) along the start line
     if key == b'a':
         ball_x -= BALL_MOVE_STEP
@@ -526,25 +547,12 @@ def keyboardListener(key, x, y):
     limit = LANE_HALF_WIDTH - BALL_RADIUS
     ball_x = max(-limit, min(limit, ball_x))
 
-    # Feature 2: W raises and S lowers the shot power
-    if key == b'w':
-        power += POWER_STEP
-    if key == b's':
-        power -= POWER_STEP
-    power = max(0, min(100, power))
-
     # Feature 2: Q hooks the ball left, E hooks it right
     if key == b'q':
         hook -= HOOK_STEP
     if key == b'e':
         hook += HOOK_STEP
     hook = max(-100, min(100, hook))
-
-    # Feature 2: Space releases the ball. Direction and speed are fixed from now on.
-    if key == b' ':
-        dir_x, dir_y = aim_direction()
-        ball_speed = MIN_SPEED + power / 100 * (MAX_SPEED - MIN_SPEED)
-        ball_state = "rolling"
 
 
 def specialKeyListener(key, x, y):
@@ -553,7 +561,7 @@ def specialKeyListener(key, x, y):
     """
     global aim_angle
 
-    if ball_state != "aiming":
+    if ball_state != "aiming" or meter_active:
         return
 
     # Feature 1: turn the aim left or right, within MAX_AIM_ANGLE
@@ -590,8 +598,9 @@ def restart_game():
     global pins_standing_at_throw_start, ball_drop, spin_angle, done_timer
     global next_round_pending, went_gutter, throw_scored, settle_timer
 
-    global hook
+    global hook, meter_active
     hook = 0
+    meter_active = False
     reset_pinsetter()
     went_gutter = False
     throw_scored = False
@@ -658,6 +667,8 @@ def reset_ball():
     """Puts the ball back on the start line, ready to aim."""
     global ball_x, ball_y, ball_speed, ball_state, dir_x, dir_y
     global spin_angle, ball_drop, done_timer, went_gutter, throw_scored, settle_timer
+    global meter_active
+    meter_active = False
     reset_pinsetter()
     went_gutter = False
     throw_scored = False
@@ -1155,7 +1166,7 @@ def update(dt):
     another object between frames.
     """
     global ball_state, done_timer, message, message_timer
-    global throw_scored, settle_timer
+    global throw_scored, settle_timer, meter_time, power
 
     clear_old_pins()
 
@@ -1164,6 +1175,12 @@ def update(dt):
         message_timer -= dt
         if message_timer <= 0:
             message = ""
+
+    # Feature 2: the power meter swings 0 -> 100 -> 0. A cosine wave lingers at
+    # the ends, so full power is reachable but needs timing.
+    if ball_state == "aiming" and meter_active:
+        meter_time += dt
+        power = round(50 - 50 * math.cos(2 * math.pi * meter_time / POWER_METER_PERIOD))
 
     if ball_state != "aiming":
         steps = max(1, int(math.ceil(dt / PHYSICS_STEP)))
@@ -1212,6 +1229,48 @@ def idle():
     glutPostRedisplay()
 
 
+def draw_power_meter():
+    """
+    Feature 2: power bar in screen space, bottom left. Same 2D projection as
+    draw_text. Dim while waiting for the first Space, bright while swinging.
+    """
+    glMatrixMode(GL_PROJECTION)
+    glPushMatrix()
+    glLoadIdentity()
+    gluOrtho2D(0, WINDOW_W, 0, WINDOW_H)
+    glMatrixMode(GL_MODELVIEW)
+    glPushMatrix()
+    glLoadIdentity()
+
+    x, y, w, h = 10, 20, 240, 14
+    fill = w * power / 100
+    glBegin(GL_QUADS)
+    glColor3f(0.15, 0.15, 0.18)      # track
+    glVertex3f(x, y, 0)
+    glVertex3f(x + w, y, 0)
+    glVertex3f(x + w, y + h, 0)
+    glVertex3f(x, y + h, 0)
+    if meter_active:
+        glColor3f(1, 1, 0.3)         # same yellow as the aim guide
+    else:
+        glColor3f(0.5, 0.5, 0.2)
+    glVertex3f(x, y, 0)
+    glVertex3f(x + fill, y, 0)
+    glVertex3f(x + fill, y + h, 0)
+    glVertex3f(x, y + h, 0)
+    glEnd()
+
+    glPopMatrix()
+    glMatrixMode(GL_PROJECTION)
+    glPopMatrix()
+    glMatrixMode(GL_MODELVIEW)
+
+    if not meter_active:
+        draw_text(x, y + h + 8, "Space: start power meter")
+    else:
+        draw_text(x, y + h + 8, "Space: throw")
+
+
 def showScreen():
     """
     Display function: clears the screen, sets the camera and draws the scene.
@@ -1232,6 +1291,8 @@ def showScreen():
     # >>> MUHIB Feature 9: HUD overlay
     draw_text(10, 770, "3D Bowling - Group 3")
     draw_text(10, 740, f"Power: {power}%")
+    if ball_state == "aiming" and not game_over:
+        draw_power_meter()
     if hook == 0:
         draw_text(10, 620, "Hook: none")
     else:
