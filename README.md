@@ -26,14 +26,14 @@ The course's bundled `OpenGL` package must be importable (for example, on `PYTHO
 | Shabab Hussain Siam | 3D alley and object modelling; multiple camera views; pin knockdown animation |
 | Md Morshedul Islam Muhib | Pin chain reaction; score and round management; HUD, game over and restart |
 
-## Planned controls
+## Controls
 
 | Key | Action |
 | --- | --- |
 | A / D | Move ball left / right |
-| Left / Right arrows | Adjust aiming direction |
-| W / S | Adjust shot power |
-| Spacebar | Throw ball |
+| Left / Right arrows | Adjust aiming direction (up to 4 degrees) |
+| Q / E | Hook spin left / right |
+| Spacebar | Start the power meter; press again to throw |
 | C | Switch camera |
 | R | Restart game |
 
