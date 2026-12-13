@@ -63,7 +63,10 @@ PIN_PIN_BOUNCE = 0.5
 PIN_SLIDE_FRICTION = 300  # slow-down of an upright or tipping pin, units per second squared
 PIN_LYING_FRICTION = 650  # a pin lying on its side drags harder
 TIP_PER_SPEED = 0.45      # tipping speed (degrees per second) per unit/s of pin speed
-MIN_TIP_SPEED = 90        # even a light touch tips a pin over, degrees per second
+MIN_TIP_SPEED = 90        # slowest tipping speed of a knocked pin, degrees per second
+WOBBLE_SPEED = 60         # a pin pushed slower than this only wobbles and stays up
+WOBBLE_MAX = 10           # biggest wobble, degrees
+WOBBLE_TIME = 0.8         # seconds for a wobble to die away
 TIP_GRAVITY = 700         # gravity speeds up the fall as the pin leans, degrees per second squared
 PIN_REACH = PIN_HEIGHT * 0.85   # distance from the base to the centre of the head
 SIDE_WALL_X = LANE_HALF_WIDTH + GUTTER_WIDTH   # side walls of the pin deck
@@ -274,8 +277,15 @@ def pin_lift(angle):
 def draw_pin_model(pin):
     """Feature 4: pin body, tapered neck, two red bands and rounded head."""
     glPushMatrix()
-    angle = pin["fall_angle"] if not pin["standing"] else 0.0
-    fx, fy = pin["fall_dir"]
+    if pin["standing"]:
+        # A wobbling pin rocks back and forth along the direction it was nudged
+        angle = wobble_angle(pin)
+        fx, fy = pin.get("wobble_dir", (0.0, 0.0))
+        if angle < 0:
+            angle, fx, fy = -angle, -fx, -fy
+    else:
+        angle = pin["fall_angle"]
+        fx, fy = pin["fall_dir"]
     glTranslatef(pin["x"], pin["y"],
                  pin_lift(math.radians(angle)) - pin.get("drop", 0.0))
     if angle > 0 and (fx != 0 or fy != 0):
@@ -800,17 +810,48 @@ def knock_pin(pin, push_dir):
     """
     if not pin["standing"]:
         return
-    pin["standing"] = False
     speed = math.hypot(pin["vx"], pin["vy"])
+
+    # A light touch only rocks the pin on its base; it stays up
+    if speed < WOBBLE_SPEED:
+        amount = WOBBLE_MAX * speed / WOBBLE_SPEED
+        if amount > pin.get("wobble_amount", 0.0) * wobble_envelope(pin):
+            pin["wobble_amount"] = amount
+            pin["wobble_dir"] = unit(pin["vx"], pin["vy"], push_dir)
+            pin["wobble_time"] = 0.0
+        pin["vx"], pin["vy"] = 0.0, 0.0
+        return
+
+    pin["standing"] = False
+    pin["wobble_amount"] = 0.0
     pin["fall_dir"] = unit(pin["vx"], pin["vy"], push_dir)
     pin["fall_angle"] = 0.0
     pin["tip_speed"] = max(MIN_TIP_SPEED, speed * TIP_PER_SPEED)
 
 
+def wobble_envelope(pin):
+    """How much of the wobble is left: dies away exponentially, 0 after WOBBLE_TIME."""
+    t = pin.get("wobble_time", WOBBLE_TIME)
+    if t >= WOBBLE_TIME:
+        return 0.0
+    return math.exp(-5 * t)
+
+
+def wobble_angle(pin):
+    """Current rocking angle in degrees: a damped swing, about 3 swings a second."""
+    t = pin.get("wobble_time", WOBBLE_TIME)
+    return (pin.get("wobble_amount", 0.0) * wobble_envelope(pin)
+            * math.sin(2 * math.pi * 3 * t))
+
+
 def pins_moving():
-    """True while any knocked pin is still sliding, tipping or settling."""
+    """True while any pin is still sliding, tipping, settling or wobbling."""
     for pin in pins:
-        if pin["standing"] or pin.get("cleared", False):
+        if pin.get("cleared", False):
+            continue
+        if pin["standing"]:
+            if wobble_envelope(pin) > 0:
+                return True
             continue
         if (math.hypot(pin["vx"], pin["vy"]) > 2 or pin["tip_speed"] != 0
                 or pin["fall_angle"] < 90):
@@ -871,7 +912,11 @@ def step_pins(h):
     the side walls and the back of the pit, and drop into gutters and the pit.
     """
     for pin in pins:
-        if pin["standing"] or pin.get("cleared", False):
+        if pin.get("cleared", False):
+            continue
+        if pin["standing"]:
+            if "wobble_time" in pin:
+                pin["wobble_time"] += h
             continue
 
         if pin["fall_angle"] < 90 or pin["tip_speed"] != 0:
