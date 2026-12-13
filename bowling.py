@@ -111,6 +111,7 @@ pins_standing_at_throw_start = 10
 next_round_pending = False
 
 
+# Feature 4: 3D bowling alley and object modelling - Shabab Hussain Siam
 def reset_pins():
     global pins
     pins = []
@@ -135,6 +136,7 @@ def reset_pins():
             })
 
 
+# Feature 9: HUD, game over and restart - Md Morshedul Islam Muhib
 def draw_text(x, y, text, font=GLUT_BITMAP_HELVETICA_18):
     glColor3f(1, 1, 1)
     glMatrixMode(GL_PROJECTION)
@@ -157,6 +159,7 @@ def draw_text(x, y, text, font=GLUT_BITMAP_HELVETICA_18):
     glMatrixMode(GL_MODELVIEW)
 
 
+# Feature 4: 3D bowling alley and object modelling - Shabab Hussain Siam
 def draw_lane():
     def surface(x1, x2, y1, y2, z, color):
         glColor3f(*color)
@@ -228,6 +231,7 @@ def draw_lane():
     glEnd()
 
 
+# Feature 4: 3D bowling alley and object modelling - Shabab Hussain Siam
 def flat_square(x, y, z, half):
     glVertex3f(x - half, y - half, z)
     glVertex3f(x + half, y - half, z)
@@ -235,6 +239,7 @@ def flat_square(x, y, z, half):
     glVertex3f(x - half, y + half, z)
 
 
+# Feature 4: 3D bowling alley and object modelling - Shabab Hussain Siam
 def pin_profile():
     white = (0.96, 0.95, 0.91)
     red = (0.76, 0.08, 0.12)
@@ -253,12 +258,14 @@ def pin_profile():
     )
 
 
+# Feature 4: 3D bowling alley and object modelling - Shabab Hussain Siam
 def pin_lift(angle):
     height = PIN_HEIGHT * math.cos(angle)
     radius = PIN_RADIUS * math.sin(angle)
     return max(r * radius - z * height for z, r, _ in pin_profile())
 
 
+# Feature 4: 3D bowling alley and object modelling - Shabab Hussain Siam
 def draw_pin_model(pin):
     glPushMatrix()
     if pin["standing"]:
@@ -290,6 +297,7 @@ def draw_pin_model(pin):
     glPopMatrix()
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def draw_pins(behind_ball=True):
     ball_depth = view_depth(ball_x, ball_y, BALL_RADIUS - ball_drop)
     objects = []
@@ -319,6 +327,7 @@ def draw_pins(behind_ball=True):
             draw_pin_model(pin)
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def draw_sweep_bar():
     glPushMatrix()
     glTranslatef(0, bar_y, bar_z + 9)
@@ -328,11 +337,13 @@ def draw_sweep_bar():
     glPopMatrix()
 
 
+# Feature 1: Ball positioning and directional aiming - N M Saif Kabir
 def aim_direction():
     a = math.radians(aim_angle)
     return math.sin(a), math.cos(a)
 
 
+# Feature 1: Ball positioning and directional aiming - N M Saif Kabir
 def draw_aim_guide():
     dx, dy = aim_direction()
     glColor3f(1, 1, 0.3)
@@ -353,12 +364,14 @@ def draw_aim_guide():
         glEnd()
 
 
+# Feature 2: Power control and ball rolling - N M Saif Kabir
 def hook_turn(speed, y, h):
     if y < HOOK_START_Y or speed <= 0:
         return 0.0
     return hook / 100 * HOOK_ACCEL / max(speed, 100) * h
 
 
+# Feature 2: Power control and ball rolling - N M Saif Kabir
 def predict_ball_path():
     x, y = ball_x, ball_y
     dx, dy = aim_direction()
@@ -374,6 +387,7 @@ def predict_ball_path():
     return x, y
 
 
+# Feature 4: 3D bowling alley and object modelling - Shabab Hussain Siam
 def rotate_point(p, axis, angle_deg):
     t = math.radians(angle_deg)
     px, py, pz = p
@@ -386,6 +400,7 @@ def rotate_point(p, axis, angle_deg):
             pz * c + cross[2] * s + az * dot * (1 - c))
 
 
+# Feature 4: 3D bowling alley and object modelling - Shabab Hussain Siam
 def draw_ball():
     z = BALL_RADIUS - ball_drop
     glPushMatrix()
@@ -428,10 +443,12 @@ def keyboardListener(key, x, y):
     global pins_standing_at_throw_start, meter_active, meter_time, meter_mode
     key = key.lower()
 
+    # Feature 9: HUD, game over and restart - Md Morshedul Islam Muhib
     if key == b'r':
         restart_game()
         return
 
+    # Feature 5: Multiple camera views - Shabab Hussain Siam
     if key == b'c':
         toggle_camera()
         return
@@ -439,6 +456,7 @@ def keyboardListener(key, x, y):
     if ball_state != "aiming" or game_over:
         return
 
+    # Feature 2: Power control and ball rolling - N M Saif Kabir
     if key == b' ':
         if meter_mode and not meter_active:
             meter_active = True
@@ -454,6 +472,7 @@ def keyboardListener(key, x, y):
     if meter_active:
         return
 
+    # Feature 2: Power control and ball rolling - N M Saif Kabir
     if key == b'm':
         meter_mode = not meter_mode
 
@@ -463,6 +482,7 @@ def keyboardListener(key, x, y):
         power -= POWER_STEP
     power = max(0, min(100, power))
 
+    # Feature 1: Ball positioning and directional aiming - N M Saif Kabir
     if key == b'a':
         ball_x -= BALL_MOVE_STEP
     if key == b'd':
@@ -471,6 +491,7 @@ def keyboardListener(key, x, y):
     limit = LANE_HALF_WIDTH - BALL_RADIUS
     ball_x = max(-limit, min(limit, ball_x))
 
+    # Feature 2: Power control and ball rolling - N M Saif Kabir
     if key == b'q':
         hook -= HOOK_STEP
     if key == b'e':
@@ -478,6 +499,7 @@ def keyboardListener(key, x, y):
     hook = max(-100, min(100, hook))
 
 
+# Feature 1: Ball positioning and directional aiming - N M Saif Kabir
 def specialKeyListener(key, x, y):
     global aim_angle
 
@@ -495,11 +517,13 @@ def mouseListener(button, state, x, y):
     pass
 
 
+# Feature 5: Multiple camera views - Shabab Hussain Siam
 def toggle_camera():
     global camera_mode
     camera_mode = (camera_mode + 1) % len(CAMERA_NAMES)
 
 
+# Feature 9: HUD, game over and restart - Md Morshedul Islam Muhib
 def restart_game():
     global score, round_num, throws_remaining, message, message_timer
     global game_over, ball_x, ball_y, ball_speed, dir_x, dir_y, ball_state
@@ -532,6 +556,7 @@ def restart_game():
     next_round_pending = False
 
 
+# Feature 5: Multiple camera views - Shabab Hussain Siam
 def camera_view():
     if camera_mode == 1:
         dx, dy = aim_direction() if ball_state == "aiming" else (dir_x, dir_y)
@@ -555,6 +580,7 @@ def camera_view():
     return (0, -390, 740), (0, 330, 0), 54
 
 
+# Feature 5: Multiple camera views - Shabab Hussain Siam
 def view_depth(x, y, z):
     eye, target, _ = camera_view()
     return ((x - eye[0]) * (target[0] - eye[0])
@@ -562,6 +588,7 @@ def view_depth(x, y, z):
             + (z - eye[2]) * (target[2] - eye[2]))
 
 
+# Feature 5: Multiple camera views - Shabab Hussain Siam
 def setupCamera():
     global camera_pos
     eye, target, fov = camera_view()
@@ -574,6 +601,7 @@ def setupCamera():
     gluLookAt(*eye, *target, 0, 0, 1)
 
 
+# Feature 8: Score and round management - Md Morshedul Islam Muhib
 def reset_ball():
     global ball_x, ball_y, ball_speed, ball_state, dir_x, dir_y
     global spin_angle, ball_drop, done_timer, went_gutter, throw_scored, settle_timer
@@ -593,6 +621,7 @@ def reset_ball():
     ball_state = "aiming"
 
 
+# Feature 7: Pin chain reaction - Md Morshedul Islam Muhib
 def run_chain_reaction():
     active = [p for p in pins if not p.get("cleared", False)]
     touch = 2 * PIN_RADIUS
@@ -640,6 +669,7 @@ def run_chain_reaction():
                 b["y"] += ny * overlap / 2
 
 
+# Feature 8: Score and round management - Md Morshedul Islam Muhib
 def end_throw():
     global score, round_num, throws_remaining, message, message_timer
     global game_over, pins_standing_at_throw_start, next_round_pending
@@ -672,6 +702,7 @@ def end_throw():
     pins_standing_at_throw_start = standing_now
 
 
+# Feature 8: Score and round management - Md Morshedul Islam Muhib
 def start_next_round():
     global round_num, throws_remaining, pins_standing_at_throw_start, next_round_pending
     round_num += 1
@@ -681,6 +712,7 @@ def start_next_round():
     next_round_pending = False
 
 
+# Feature 3: Collision detection and gutters - N M Saif Kabir
 def unit(x, y, fallback):
     length = math.hypot(x, y)
     if length == 0:
@@ -688,6 +720,7 @@ def unit(x, y, fallback):
     return x / length, y / length
 
 
+# Feature 3: Collision detection and gutters - N M Saif Kabir
 def closest_on_segment(px, py, ax, ay, bx, by):
     dx, dy = bx - ax, by - ay
     length_sq = dx * dx + dy * dy
@@ -697,6 +730,7 @@ def closest_on_segment(px, py, ax, ay, bx, by):
     return ax + t * dx, ay + t * dy, t
 
 
+# Feature 3: Collision detection and gutters - N M Saif Kabir
 def pin_footprint(pin):
     angle = 0.0 if pin["standing"] else math.radians(pin["fall_angle"])
     reach = PIN_REACH * math.sin(angle)
@@ -704,6 +738,7 @@ def pin_footprint(pin):
     return pin["x"], pin["y"], pin["x"] + fx * reach, pin["y"] + fy * reach
 
 
+# Feature 7: Pin chain reaction - Md Morshedul Islam Muhib
 def footprint_contact(a, b):
     ax1, ay1, ax2, ay2 = pin_footprint(a)
     bx1, by1, bx2, by2 = pin_footprint(b)
@@ -721,6 +756,7 @@ def footprint_contact(a, b):
     return best
 
 
+# Feature 3: Collision detection and gutters - N M Saif Kabir
 def point_velocity(pin, t):
     if pin["standing"]:
         return 0.0, 0.0
@@ -730,6 +766,7 @@ def point_velocity(pin, t):
     return pin["vx"] + fx * sweep, pin["vy"] + fy * sweep
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def knock_pin(pin, push_dir):
     if not pin["standing"]:
         return
@@ -753,16 +790,19 @@ def knock_pin(pin, push_dir):
     pin["tip_speed"] = max(MIN_TIP_SPEED, speed * TIP_PER_SPEED)
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def rotate_dir(x, y, degrees):
     a = math.radians(degrees)
     return (x * math.cos(a) + y * math.sin(a), -x * math.sin(a) + y * math.cos(a))
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def add_yaw(pin, impulse):
     yaw = pin.get("yaw_speed", 0.0) + random.uniform(-1, 1) * impulse * YAW_PER_IMPULSE
     pin["yaw_speed"] = max(-MAX_YAW_SPEED, min(MAX_YAW_SPEED, yaw))
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def wobble_envelope(pin):
     t = pin.get("wobble_time", WOBBLE_TIME)
     if t >= WOBBLE_TIME:
@@ -770,12 +810,14 @@ def wobble_envelope(pin):
     return math.exp(-5 * t)
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def wobble_angle(pin):
     t = pin.get("wobble_time", WOBBLE_TIME)
     return (pin.get("wobble_amount", 0.0) * wobble_envelope(pin)
             * math.sin(2 * math.pi * 3 * t))
 
 
+# Feature 8: Score and round management - Md Morshedul Islam Muhib
 def pins_moving():
     for pin in pins:
         if pin.get("cleared", False):
@@ -790,6 +832,7 @@ def pins_moving():
     return False
 
 
+# Feature 3: Collision detection and gutters - N M Saif Kabir
 def check_pin_hits():
     global ball_speed, dir_x, dir_y, ball_x, ball_y
     touch = BALL_RADIUS + PIN_RADIUS
@@ -825,6 +868,7 @@ def check_pin_hits():
         pin["y"] += ny * overlap
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def step_pins(h):
     for pin in pins:
         if pin.get("cleared", False):
@@ -881,6 +925,7 @@ def step_pins(h):
     run_chain_reaction()
 
 
+# Feature 2: Power control and ball rolling - N M Saif Kabir
 def step_ball(h):
     global ball_x, ball_y, ball_speed, ball_state, spin_angle
     global dir_x, dir_y, ball_drop, went_gutter
@@ -918,6 +963,7 @@ def step_ball(h):
         check_pin_hits()
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def clear_old_pins():
     if ball_state == "aiming":
         for pin in pins:
@@ -925,11 +971,13 @@ def clear_old_pins():
                 pin["cleared"] = True
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def ease(u):
     u = max(0.0, min(1.0, u))
     return u * u * (3 - 2 * u)
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def reset_pinsetter():
     global bar_visible, bar_y, bar_z, rack_swapped
     bar_visible = False
@@ -938,6 +986,7 @@ def reset_pinsetter():
     rack_swapped = False
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def run_pinsetter(t):
     global bar_visible, bar_y, bar_z, rack_swapped, ball_y
     lift_start = SWEEP_HOLD
@@ -983,6 +1032,7 @@ def run_pinsetter(t):
     bar_z = BAR_HIGH_Z * u
 
 
+# Feature 6: Pin knockdown animation - Shabab Hussain Siam
 def set_standing_lift(height):
     for pin in pins:
         if pin["standing"]:
@@ -1000,10 +1050,12 @@ def update(dt):
         if message_timer <= 0:
             message = ""
 
+    # Feature 2: Power control and ball rolling - N M Saif Kabir
     if ball_state == "aiming" and meter_active:
         meter_time += dt
         power = round(50 - 50 * math.cos(2 * math.pi * meter_time / POWER_METER_PERIOD))
 
+    # Feature 3: Collision detection and gutters - N M Saif Kabir
     if ball_state != "aiming":
         steps = max(1, int(math.ceil(dt / PHYSICS_STEP)))
         h = dt / steps
@@ -1016,6 +1068,7 @@ def update(dt):
         if ball_speed == 0:
             ball_state = "done"
 
+    # Feature 8: Score and round management - Md Morshedul Islam Muhib
     elif ball_state == "done":
         if not throw_scored:
             settle_timer += dt
@@ -1043,6 +1096,7 @@ def idle():
     glutPostRedisplay()
 
 
+# Feature 2: Power control and ball rolling - N M Saif Kabir
 def draw_power_meter():
     glMatrixMode(GL_PROJECTION)
     glPushMatrix()
@@ -1090,12 +1144,14 @@ def showScreen():
 
     setupCamera()
 
+    # Feature 4: 3D bowling alley and object modelling - Shabab Hussain Siam
     draw_lane()
     if ball_state == "aiming":
         draw_aim_guide()
     draw_pins()
     draw_ball()
 
+    # Feature 9: HUD, game over and restart - Md Morshedul Islam Muhib
     draw_text(10, 770, "3D Bowling - Group 3")
     draw_text(10, 740, f"Power: {power}%")
     if ball_state == "aiming" and not game_over:
