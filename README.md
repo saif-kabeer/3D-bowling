@@ -16,7 +16,7 @@ On top of the plan, the game now has:
 - **Hook spin.** Q/E add side spin; the ball runs straight on the front of the lane, then curves near the pins. A marker shows where it will arrive.
 - **Wobbling pins.** A light touch rocks a pin without knocking it down.
 - **Pinsetter.** After each throw the standing pins lift, a bar sweeps the knocked pins into the pit, and the pins (or a fresh rack) lower back down.
-- **Timed power meter.** Power swings from 0 to 100% and back; press Space at the right moment.
+- **Optional timed power meter.** Press M to switch it on: Space starts the meter, power swings from 0 to 100% and back, and a second Space throws at the power showing.
 
 A throw is scored once every pin has stopped moving.
 
@@ -52,8 +52,10 @@ The same views a moment later, as the pins scatter:
 | --- | --- |
 | A / D | Move ball left / right |
 | Left / Right arrows | Adjust aiming direction (up to 4 degrees) |
+| W / S | Raise / lower shot power |
 | Q / E | Hook spin left / right |
-| Spacebar | Start the power meter; press again to throw |
+| Spacebar | Throw ball (with the timed meter on: start the meter, then throw) |
+| M | Timed power meter on / off |
 | C | Cycle camera: Behind ball (start), Side, Pin deck, From the pit, Overview |
 | R | Restart game |
 

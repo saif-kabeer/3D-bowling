@@ -44,7 +44,8 @@ AIM_STEP = 0.5            # degrees per arrow key press
 # Beyond about 4 degrees the ball leaves the lane before the pins
 # (tan(4) * 890 = 62 > LANE_HALF_WIDTH), so wider aims could only gutter
 MAX_AIM_ANGLE = 4
-POWER_METER_PERIOD = 1.2  # seconds for the power meter to go 0 -> 100 -> 0
+POWER_STEP = 5            # percent per W/S press
+POWER_METER_PERIOD = 1.2  # seconds for the timed power meter to go 0 -> 100 -> 0
 HOOK_STEP = 20            # percent per Q/E press
 HOOK_START_Y = 470        # the ball skids straight on the oiled front of the lane, then hooks
 HOOK_ACCEL = 300          # sideways acceleration at 100% hook, units per second squared
@@ -101,6 +102,7 @@ power = 50                # shot power in percent, 0..100
 hook = 0                  # side spin in percent, -100 (curves left) .. 100 (curves right)
 meter_active = False      # the power meter is swinging, waiting for the release
 meter_time = 0.0          # seconds since the meter started
+meter_mode = False        # M: Space starts a timed meter instead of using the W/S power
 ball_state = "aiming"     # "aiming", "rolling", "gutter" or "done"
 ball_speed = 0.0          # units per second
 dir_x, dir_y = 0.0, 1.0   # unit direction the ball rolls in, fixed at release
@@ -496,14 +498,14 @@ def draw_ball():
 
 def keyboardListener(key, x, y):
     """
-    Handles normal keys: A/D position, Q/E hook, Space power meter and throw,
-    C camera, R restart.
+    Handles normal keys: A/D position, W/S power, Q/E hook, Space throw,
+    M timed power meter on/off, C camera, R restart.
     >>> MUHIB Feature 9: R now restarts at any time; C toggles camera at any time.
-    A/D/Q/E/Space still only work while aiming.
+    A/D/W/S/Q/E/M/Space still only work while aiming.
     """
     global ball_x, power, ball_state, ball_speed, dir_x, dir_y, hook
     global score, round_num, throws_remaining, message, message_timer, game_over
-    global pins_standing_at_throw_start, meter_active, meter_time
+    global pins_standing_at_throw_start, meter_active, meter_time, meter_mode
     key = key.lower()  # so the keys still work with Caps Lock on
 
     # >>> MUHIB Feature 9: restart works from any state
@@ -520,10 +522,11 @@ def keyboardListener(key, x, y):
     if ball_state != "aiming" or game_over:
         return
 
-    # Feature 2: the first Space starts the power meter, the second one
-    # releases the ball at the power showing. Direction and speed are fixed from then on.
+    # Feature 2: Space releases the ball. Direction and speed are fixed from now on.
+    # In timed-meter mode the first Space starts the meter and the second one
+    # releases the ball at the power showing.
     if key == b' ':
-        if not meter_active:
+        if meter_mode and not meter_active:
             meter_active = True
             meter_time = 0.0
             power = 0
@@ -537,6 +540,17 @@ def keyboardListener(key, x, y):
     # Once the meter is running the shot is committed
     if meter_active:
         return
+
+    # M switches the timed power meter on or off
+    if key == b'm':
+        meter_mode = not meter_mode
+
+    # Feature 2: W raises and S lowers the shot power
+    if key == b'w':
+        power += POWER_STEP
+    if key == b's':
+        power -= POWER_STEP
+    power = max(0, min(100, power))
 
     # Feature 1: move the ball left (A) or right (D) along the start line
     if key == b'a':
@@ -1254,7 +1268,7 @@ def idle():
 def draw_power_meter():
     """
     Feature 2: power bar in screen space, bottom left. Same 2D projection as
-    draw_text. Dim while waiting for the first Space, bright while swinging.
+    draw_text. Bright while the timed meter swings, dimmer otherwise.
     """
     glMatrixMode(GL_PROJECTION)
     glPushMatrix()
@@ -1287,10 +1301,12 @@ def draw_power_meter():
     glPopMatrix()
     glMatrixMode(GL_MODELVIEW)
 
-    if not meter_active:
-        draw_text(x, y + h + 8, "Space: start power meter")
-    else:
+    if meter_active:
         draw_text(x, y + h + 8, "Space: throw")
+    elif meter_mode:
+        draw_text(x, y + h + 8, "Space: start power meter   M: meter off")
+    else:
+        draw_text(x, y + h + 8, "W/S: power   Space: throw   M: timed meter")
 
 
 def showScreen():
