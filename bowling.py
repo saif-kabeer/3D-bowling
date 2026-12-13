@@ -43,6 +43,9 @@ AIM_STEP = 0.5            # degrees per arrow key press
 # (tan(4) * 890 = 62 > LANE_HALF_WIDTH), so wider aims could only gutter
 MAX_AIM_ANGLE = 4
 POWER_STEP = 5            # percent per W/S press
+HOOK_STEP = 20            # percent per Q/E press
+HOOK_START_Y = 470        # the ball skids straight on the oiled front of the lane, then hooks
+HOOK_ACCEL = 300          # sideways acceleration at 100% hook, units per second squared
 MIN_SPEED = 480           # ball speed at 0% power: just enough to reach the pins against friction
 MAX_SPEED = 900           # ball speed at 100% power
 FRICTION = 120            # rolling friction slows the ball by this much per second
@@ -77,6 +80,7 @@ ball_x = 0.0
 ball_y = BALL_START_Y
 aim_angle = 0.0           # degrees, 0 = straight down the lane, negative = left
 power = 50                # shot power in percent, 0..100
+hook = 0                  # side spin in percent, -100 (curves left) .. 100 (curves right)
 ball_state = "aiming"     # "aiming", "rolling", "gutter" or "done"
 ball_speed = 0.0          # units per second
 dir_x, dir_y = 0.0, 1.0   # unit direction the ball rolls in, fixed at release
@@ -342,6 +346,44 @@ def draw_aim_guide():
         glVertex3f(ball_x + dx * distance, ball_y + dy * distance, 1)
     glEnd()
 
+    # Feature 2: with hook, a marker shows where the ball will reach the pins
+    if hook != 0:
+        x, y = predict_ball_path()
+        glColor3f(1, 1, 0.3)
+        glBegin(GL_QUADS)
+        glVertex3f(x, y + 7, 1)
+        glVertex3f(x + 5, y, 1)
+        glVertex3f(x, y - 7, 1)
+        glVertex3f(x - 5, y, 1)
+        glEnd()
+
+
+def hook_turn(speed, y, h):
+    """
+    Feature 2: how far (radians) the hook turns the ball's direction in h seconds.
+    Sideways acceleration a bends the path with turn rate a / speed, so a slow
+    ball hooks more. Turning keeps the speed the same.
+    """
+    if y < HOOK_START_Y or speed <= 0:
+        return 0.0
+    return hook / 100 * HOOK_ACCEL / max(speed, 100) * h
+
+
+def predict_ball_path():
+    """Where the ball would cross the front of the pins, ignoring collisions."""
+    x, y = ball_x, ball_y
+    dx, dy = aim_direction()
+    speed = MIN_SPEED + power / 100 * (MAX_SPEED - MIN_SPEED)
+    h = 1 / 120
+    while y < HEAD_PIN_Y - 30 and speed > 0 and abs(x) <= LANE_HALF_WIDTH:
+        speed = max(0.0, speed - FRICTION * h)
+        turn = hook_turn(speed, y, h)
+        dx, dy = (dx * math.cos(turn) + dy * math.sin(turn),
+                  -dx * math.sin(turn) + dy * math.cos(turn))
+        x += dx * speed * h
+        y += dy * speed * h
+    return x, y
+
 
 def rotate_point(p, axis, angle_deg):
     """
@@ -367,7 +409,9 @@ def draw_ball():
     glColor3f(0.14, 0.30, 0.77)
     gluSphere(quadric, BALL_RADIUS, 24, 18)
 
-    axis = (-dir_y, dir_x, 0.0)
+    # Side spin tilts the spin axis (up to 40 degrees), so the holes precess
+    tilt = math.radians(hook / 100 * 40)
+    axis = (-dir_y * math.cos(tilt), dir_x * math.cos(tilt), -math.sin(tilt))
     cam_x, cam_y, cam_z = camera_pos
     to_cam = (cam_x - ball_x, cam_y - ball_y, cam_z - z)
     for hole in FINGER_HOLES:
@@ -405,7 +449,7 @@ def keyboardListener(key, x, y):
     >>> MUHIB Feature 9: R now restarts at any time; C toggles camera at any time.
     A/D/W/S/Space still only work while aiming.
     """
-    global ball_x, power, ball_state, ball_speed, dir_x, dir_y
+    global ball_x, power, ball_state, ball_speed, dir_x, dir_y, hook
     global score, round_num, throws_remaining, message, message_timer, game_over
     global pins_standing_at_throw_start
     key = key.lower()  # so the keys still work with Caps Lock on
@@ -440,6 +484,13 @@ def keyboardListener(key, x, y):
     if key == b's':
         power -= POWER_STEP
     power = max(0, min(100, power))
+
+    # Feature 2: Q hooks the ball left, E hooks it right
+    if key == b'q':
+        hook -= HOOK_STEP
+    if key == b'e':
+        hook += HOOK_STEP
+    hook = max(-100, min(100, hook))
 
     # Feature 2: Space releases the ball. Direction and speed are fixed from now on.
     if key == b' ':
@@ -491,6 +542,8 @@ def restart_game():
     global pins_standing_at_throw_start, ball_drop, spin_angle, done_timer
     global next_round_pending, went_gutter, throw_scored, settle_timer
 
+    global hook
+    hook = 0
     went_gutter = False
     throw_scored = False
     settle_timer = 0.0
@@ -867,6 +920,12 @@ def step_ball(h):
     # Rolling friction: a constant slow-down (deceleration), never below zero
     ball_speed = max(0.0, ball_speed - FRICTION * h)
 
+    # Feature 2: past the oil the side spin grips and bends the path
+    if ball_state == "rolling":
+        turn = hook_turn(ball_speed, ball_y, h)
+        dir_x, dir_y = (dir_x * math.cos(turn) + dir_y * math.sin(turn),
+                        -dir_x * math.sin(turn) + dir_y * math.cos(turn))
+
     # distance = speed * time, split along the direction vector
     ball_x += dir_x * ball_speed * h
     ball_y += dir_y * ball_speed * h
@@ -994,6 +1053,10 @@ def showScreen():
     # >>> MUHIB Feature 9: HUD overlay
     draw_text(10, 770, "3D Bowling - Group 3")
     draw_text(10, 740, f"Power: {power}%")
+    if hook == 0:
+        draw_text(10, 620, "Hook: none")
+    else:
+        draw_text(10, 620, f"Hook: {abs(hook)}% {'right' if hook > 0 else 'left'}")
     draw_text(10, 710, f"Score: {score}")
     draw_text(10, 680, f"Round: {round_num} / {max_rounds}")
     draw_text(10, 650, f"Throws: {throws_remaining}")
