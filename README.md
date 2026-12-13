@@ -8,15 +8,25 @@ Aim, adjust shot power, and roll a bowling ball down a 3D lane to knock down ten
 
 ## Project status
 
-In development. Ball positioning, aiming, power, rolling, gutters and ball-pin hits work. The alley models, cameras, pin falling animation, chain reaction, scoring and HUD are still to come. Lane, pin and ball drawings are placeholders until the alley models are added.
+All nine planned features are playable: ball positioning and aiming, power and rolling, collisions and gutters, the 3D alley and models, two camera views, pin knockdown animation, chain reaction, scoring and rounds, and the HUD with game over and restart.
+
+On top of the plan, the game now has:
+
+- **Moving pins.** Hit pins slide, tip over at a speed set by how hard they were hit, bump into other pins and the walls, and drop into the gutters and pit. The chain reaction comes from these pin-to-pin hits.
+- **Hook spin.** Q/E add side spin; the ball runs straight on the front of the lane, then curves near the pins. A marker shows where it will arrive.
+- **Wobbling pins.** A light touch rocks a pin without knocking it down.
+- **Pinsetter.** After each throw the standing pins lift, a bar sweeps the knocked pins into the pit, and the pins (or a fresh rack) lower back down.
+- **Timed power meter.** Power swings from 0 to 100% and back; press Space at the right moment.
+
+A throw is scored once every pin has stopped moving.
 
 ## Running the game
 
-```
-python bowling.py
-```
+The course's bundled `OpenGL` folder must be importable. If it sits in the folder above this project, run from this folder:
 
-The course's bundled `OpenGL` package must be importable (for example, on `PYTHONPATH`).
+```powershell
+$env:PYTHONPATH = ".."; python bowling.py
+```
 
 ## Team and planned features
 
@@ -42,6 +52,7 @@ The course's bundled `OpenGL` package must be importable (for example, on `PYTHO
 - z is up, the lane runs along +y and x is left/right.
 - The foul line is at y = 0, the head pin at y = 850 and the pit at y = 1000.
 - Sizes are scaled from a real lane (about 2.86 units per inch): lane half-width 60, ball radius 12, pin spacing 34. The lane is shorter than a real one so it fits inside the camera's far plane.
+- Physics tuning values (ball and pin weights, friction, hook strength, wobble, pinsetter timing) are named constants at the top of `bowling.py`.
 
 ## Technology
 
@@ -49,7 +60,7 @@ The course's bundled `OpenGL` package must be importable (for example, on `PYTHO
 - PyOpenGL (OpenGL, GLU and GLUT)
 - Course-provided 3D Lab Assignment Template
 
-Only OpenGL functions included in the course template may be used. The project will use simple geometry, transformations, time-based animation and distance-based collision checks rather than an external physics engine.
+Only OpenGL functions included in the course template may be used. The game uses simple geometry, transformations, time-based animation and distance-based collision checks rather than an external physics engine.
 
 ## Project documentation
 
