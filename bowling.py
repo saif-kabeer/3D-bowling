@@ -137,58 +137,159 @@ def draw_text(x, y, text, font=GLUT_BITMAP_HELVETICA_18):
 
 
 # ---------------------------------------------------------------
-# PLACEHOLDER drawing: simple shapes so the physics can be tested.
-# Siam replaces these with the full alley and pin models (feature 4).
+# SIAM Feature 4: alley and object modelling.
 # ---------------------------------------------------------------
 def draw_lane():
-    glBegin(GL_QUADS)
-    # Lane surface
-    glColor3f(0.85, 0.65, 0.4)
-    glVertex3f(-LANE_HALF_WIDTH, APPROACH_START_Y, 0)
-    glVertex3f(LANE_HALF_WIDTH, APPROACH_START_Y, 0)
-    glVertex3f(LANE_HALF_WIDTH, PIT_Y, 0)
-    glVertex3f(-LANE_HALF_WIDTH, PIT_Y, 0)
+    """Feature 4: wooden boards, recessed gutters, markings and rear pit."""
+    def surface(x1, x2, y1, y2, z, color):
+        glColor3f(*color)
+        glBegin(GL_QUADS)
+        glVertex3f(x1, y1, z)
+        glVertex3f(x2, y1, z)
+        glVertex3f(x2, y2, z)
+        glVertex3f(x1, y2, z)
+        glEnd()
 
-    # Gutters, a little lower than the lane
-    glColor3f(0.3, 0.3, 0.35)
+    edge = LANE_HALF_WIDTH + GUTTER_WIDTH
+    # Rear pit and backdrop are drawn first.
+    surface(-edge, edge, PIT_Y - 20, PIT_Y + 35, -GUTTER_DEPTH,
+            (0.13, 0.15, 0.19))
+    glColor3f(0.22, 0.25, 0.31)
+    glBegin(GL_QUADS)
+    glVertex3f(-edge, PIT_Y + 35, -GUTTER_DEPTH)
+    glVertex3f(edge, PIT_Y + 35, -GUTTER_DEPTH)
+    glVertex3f(edge, PIT_Y + 35, 50)
+    glVertex3f(-edge, PIT_Y + 35, 50)
+    glEnd()
+
+    # Sloped gutter walls and recessed floors.
     for side in (-1, 1):
         inner = side * LANE_HALF_WIDTH
-        outer = side * (LANE_HALF_WIDTH + GUTTER_WIDTH)
-        glVertex3f(inner, APPROACH_START_Y, -GUTTER_DEPTH)
-        glVertex3f(outer, APPROACH_START_Y, -GUTTER_DEPTH)
-        glVertex3f(outer, PIT_Y, -GUTTER_DEPTH)
-        glVertex3f(inner, PIT_Y, -GUTTER_DEPTH)
+        outer = side * edge
+        floor1, floor2 = inner + side * 4, outer - side * 4
+        surface(min(floor1, floor2), max(floor1, floor2), APPROACH_START_Y,
+                PIT_Y, -GUTTER_DEPTH, (0.19, 0.22, 0.27))
+        for top, bottom in ((inner, floor1), (outer, floor2)):
+            glColor3f(0.33, 0.36, 0.41)
+            glBegin(GL_QUADS)
+            glVertex3f(top, APPROACH_START_Y, 0)
+            glVertex3f(bottom, APPROACH_START_Y, -GUTTER_DEPTH)
+            glVertex3f(bottom, PIT_Y, -GUTTER_DEPTH)
+            glVertex3f(top, PIT_Y, 0)
+            glEnd()
+        surface(min(outer, outer + side * 5), max(outer, outer + side * 5),
+                APPROACH_START_Y, PIT_Y, 0, (0.42, 0.29, 0.17))
 
-    # Foul line, drawn just above the lane so it is not hidden
-    glColor3f(0.8, 0.1, 0.1)
-    glVertex3f(-LANE_HALF_WIDTH, FOUL_LINE_Y - 2, 0.5)
-    glVertex3f(LANE_HALF_WIDTH, FOUL_LINE_Y - 2, 0.5)
-    glVertex3f(LANE_HALF_WIDTH, FOUL_LINE_Y + 2, 0.5)
-    glVertex3f(-LANE_HALF_WIDTH, FOUL_LINE_Y + 2, 0.5)
+    # Wood planks and staggered joints.
+    width = 2 * LANE_HALF_WIDTH / 20
+    for i in range(20):
+        left = -LANE_HALF_WIDTH + i * width
+        shade = (i % 3) * 0.035
+        surface(left, left + width, APPROACH_START_Y, PIT_Y, 0,
+                (0.82 + shade, 0.61 + shade, 0.36 + shade))
+        surface(left, left + 0.20, APPROACH_START_Y, PIT_Y, 0.15,
+                (0.58, 0.39, 0.22))
+        for y in range(-90 + (i % 3) * 35, PIT_Y, 145):
+            surface(left, left + width, y, min(y + 0.65, PIT_Y), 0.18,
+                    (0.65, 0.46, 0.26))
+
+    surface(-LANE_HALF_WIDTH, LANE_HALF_WIDTH, FOUL_LINE_Y - 2,
+            FOUL_LINE_Y + 2, 0.5, (0.32, 0.12, 0.09))
+    glColor3f(0.32, 0.19, 0.10)
+    glBegin(GL_QUADS)
+    for i in range(-3, 4):
+        x, y = i * 12, 190 - abs(i) * 15
+        glVertex3f(x, y + 7, 0.5)
+        glVertex3f(x + 2.5, y, 0.5)
+        glVertex3f(x, y - 5, 0.5)
+        glVertex3f(x - 2.5, y, 0.5)
+    glEnd()
+
+    glColor3f(0.38, 0.22, 0.13)
+    glPointSize(3)
+    glBegin(GL_POINTS)
+    for i in range(-3, 4):
+        glVertex3f(i * 12, -75, 0.5)
+    for pin in pins:
+        glVertex3f(pin["x"], pin["y"], 0.5)
     glEnd()
 
 
-def draw_pins():
-    for pin in pins:
+def pin_profile():
+    """Each ring gives its height, radius and the color up to the next ring."""
+    white = (0.96, 0.95, 0.91)
+    red = (0.76, 0.08, 0.12)
+    return (
+        (0.00, 0.57, white),
+        (0.07, 0.66, white),
+        (0.22, 0.96, white),
+        (0.34, 1.00, white),
+        (0.47, 0.82, white),
+        (0.60, 0.48, white),
+        (0.65, 0.43, red),
+        (0.695, 0.46, white),
+        (0.735, 0.49, red),
+        (0.78, 0.49, white),
+        (0.87, 0.64, white),
+    )
+
+
+def pin_lift(angle):
+    """Raise the lowest edge of the tilted model to the floor (angle in radians)."""
+    # As it tips, the contact point moves from the narrow base to the belly.
+    height = PIN_HEIGHT * math.cos(angle)
+    radius = PIN_RADIUS * math.sin(angle)
+    return max(r * radius - z * height for z, r, _ in pin_profile())
+
+
+def draw_pin_model(pin):
+    """Feature 4: pin body, tapered neck, two red bands and rounded head."""
+    glPushMatrix()
+    angle = pin["fall_angle"] if not pin["standing"] else 0.0
+    fx, fy = pin["fall_dir"]
+    glTranslatef(pin["x"], pin["y"], pin_lift(math.radians(angle)))
+    if angle > 0 and (fx != 0 or fy != 0):
+        glRotatef(angle, -fy, fx, 0)
+
+    profile = pin_profile()
+    for (z, r1, color), (top, r2, _) in zip(profile, profile[1:]):
         glPushMatrix()
-        glTranslatef(pin["x"], pin["y"], 0)
-
-        if not pin["standing"]:
-            # >>> MUHIB Feature 7 support: show fallen pins tilted by fall_angle
-            # (Siam's Feature 6 will replace this with the real animated model.)
-            fx, fy = pin["fall_dir"]
-            # Tilt axis is fall_dir rotated 90 degrees in the lane plane
-            tilt_ax = -fy
-            tilt_ay = fx
-            glRotatef(pin["fall_angle"], tilt_ax, tilt_ay, 0.0)
-            glColor3f(0.5, 0.5, 0.55)   # dimmer color for fallen pins
-        else:
-            glColor3f(0.95, 0.95, 0.95)
-
-        gluCylinder(quadric, PIN_RADIUS, PIN_RADIUS * 0.6, PIN_HEIGHT * 0.8, 12, 4)
-        glTranslatef(0, 0, PIN_HEIGHT * 0.85)
-        gluSphere(quadric, PIN_RADIUS * 0.7, 12, 8)
+        glTranslatef(0, 0, z * PIN_HEIGHT)
+        glColor3f(*color)
+        gluCylinder(quadric, r1 * PIN_RADIUS, r2 * PIN_RADIUS,
+                    (top - z) * PIN_HEIGHT, 16, 3)
         glPopMatrix()
+
+    glTranslatef(0, 0, PIN_HEIGHT - PIN_RADIUS * 0.75)
+    glColor3f(*profile[-1][2])
+    gluSphere(quadric, PIN_RADIUS * 0.75, 16, 12)
+    glPopMatrix()
+
+
+def draw_pins(behind_ball=True):
+    """Features 4-6: draw pins on one side of the ball in camera depth order.
+
+    The existing display function draws pins then ball. Its first call draws
+    distant pins; draw_ball completes the foreground pass after its own model.
+    """
+    ball_depth = view_depth(ball_x, ball_y, BALL_RADIUS - ball_drop)
+    objects = []
+    for pin in pins:
+        if pin.get("cleared", False):
+            continue
+        if ball_state == "aiming" and not pin["standing"]:
+            continue
+        angle = math.radians(pin["fall_angle"] if not pin["standing"] else 0.0)
+        fx, fy = pin["fall_dir"]
+        half = PIN_HEIGHT / 2
+        x = pin["x"] + fx * half * math.sin(angle)
+        y = pin["y"] + fy * half * math.sin(angle)
+        z = half * math.cos(angle) + pin_lift(angle)
+        depth = view_depth(x, y, z)
+        if (depth >= ball_depth) == behind_ball:
+            objects.append((depth, pin))
+    for _, pin in sorted(objects, key=lambda item: item[0], reverse=True):
+        draw_pin_model(pin)
 
 
 def aim_direction():
@@ -233,32 +334,43 @@ def rotate_point(p, axis, angle_deg):
 
 
 def draw_ball():
+    """Feature 4: bowling ball with rotating finger-hole markers."""
+    z = BALL_RADIUS - ball_drop
     glPushMatrix()
-    glTranslatef(ball_x, ball_y, BALL_RADIUS - ball_drop)
-    glColor3f(0.15, 0.25, 0.8)
-    gluSphere(quadric, BALL_RADIUS, 20, 16)
+    glTranslatef(ball_x, ball_y, z)
+    glColor3f(0.14, 0.30, 0.77)
+    gluSphere(quadric, BALL_RADIUS, 24, 18)
 
-    # Rolling turns the ball around the horizontal axis at right angles to its path:
-    # axis = up x direction = (0, 0, 1) x (dir_x, dir_y, 0) = (-dir_y, dir_x, 0)
     axis = (-dir_y, dir_x, 0.0)
-
-    # There is no depth test in the template, so a hole on the far side of the
-    # ball would show through. Only draw holes that face the camera.
     cam_x, cam_y, cam_z = camera_pos
-    to_cam = (cam_x - ball_x, cam_y - ball_y, cam_z - (BALL_RADIUS - ball_drop))
-
-    glColor3f(0.05, 0.05, 0.1)
+    to_cam = (cam_x - ball_x, cam_y - ball_y, cam_z - z)
     for hole in FINGER_HOLES:
-        hx, hy, hz = rotate_point(hole, axis, spin_angle)
-        if hx * to_cam[0] + hy * to_cam[1] + hz * to_cam[2] <= 0:
-            continue  # facing away from the camera
-        glPushMatrix()
-        # Sit the hole slightly inside the surface so only a dark dot shows
-        glTranslatef(hx * BALL_RADIUS * 0.92, hy * BALL_RADIUS * 0.92, hz * BALL_RADIUS * 0.92)
-        gluSphere(quadric, BALL_RADIUS * 0.15, 8, 6)
-        glPopMatrix()
+        length = math.sqrt(sum(v * v for v in hole))
+        normal = tuple(v / length for v in hole)
+        hx, hy, hz = rotate_point(normal, axis, spin_angle)
+        facing = hx * to_cam[0] + hy * to_cam[1] + hz * to_cam[2]
+        # The surface point, rather than the centre, must face the eye.
+        if facing <= BALL_RADIUS:
+            continue
 
+        # Turn a flat disc to face along the hole normal. Inset it just
+        # enough to keep the rim inside the silhouette as the ball spins.
+        glPushMatrix()
+        inset = BALL_RADIUS * 0.97
+        glTranslatef(hx * inset, hy * inset, hz * inset)
+        if hx or hy:
+            tilt = math.degrees(math.atan2(math.hypot(hx, hy), hz))
+            glRotatef(tilt, -hy, hx, 0)
+        glScalef(1, 1, 0.08)
+        glColor3f(0.08, 0.13, 0.32)
+        gluSphere(quadric, BALL_RADIUS * 0.16, 12, 8)
+        glColor3f(0.02, 0.03, 0.06)
+        gluSphere(quadric, BALL_RADIUS * 0.125, 12, 8)
+        glPopMatrix()
     glPopMatrix()
+
+    # Finish the painter's foreground pass without changing showScreen().
+    draw_pins(behind_ball=False)
 
 
 def keyboardListener(key, x, y):
@@ -372,32 +484,43 @@ def restart_game():
     next_round_pending = False
 
 
+def camera_view():
+    """Feature 5: return the eye, target and vertical FOV of the active view."""
+    if camera_mode == 1:
+        # Keep the eye, ball and guide on the same line while aiming.
+        dx, dy = aim_direction() if ball_state == "aiming" else (dir_x, dir_y)
+        track_y = min(ball_y, HEAD_PIN_Y - 180)
+        # As tracking stops, straighten the view before impacts deflect the ball.
+        if ball_y > track_y:
+            turn = max(0, 1 - (ball_y - track_y) / 150)
+            dx *= turn
+            dy = math.sqrt(1 - dx * dx)
+        eye = (ball_x - dx * 220, track_y - dy * 220, 92)
+        target = (ball_x + dx * 430, track_y + dy * 430, 5)
+        return eye, target, 44
+    # The high overview frames the approach and pin deck together.
+    return (0, -390, 740), (0, 330, 0), 54
+
+
+def view_depth(x, y, z):
+    """Camera-forward depth, for far-to-near object ordering."""
+    eye, target, _ = camera_view()
+    return ((x - eye[0]) * (target[0] - eye[0])
+            + (y - eye[1]) * (target[1] - eye[1])
+            + (z - eye[2]) * (target[2] - eye[2]))
+
+
 def setupCamera():
-    """
-    Configures the camera's projection and view settings.
-    >>> MUHIB Feature 9: reads camera_mode so C can toggle views.
-    """
+    """Feature 5: projection and viewing transform selected by C."""
+    global camera_pos
+    eye, target, fov = camera_view()
+    camera_pos = eye
     glMatrixMode(GL_PROJECTION)
     glLoadIdentity()
-    # aspect ratio = window width / height = 1000 / 800 = 1.25
-    gluPerspective(fovY, WINDOW_W / WINDOW_H, 0.1, 1500)
+    gluPerspective(fov, WINDOW_W / WINDOW_H, 0.1, 2200)
     glMatrixMode(GL_MODELVIEW)
     glLoadIdentity()
-
-    if camera_mode == 1:
-        # >>> MUHIB / Siam Feature 5: behind-the-ball view
-        cam_x = ball_x - dir_x * 120
-        cam_y = ball_y - dir_y * 120
-        gluLookAt(cam_x, cam_y, 70,
-                  ball_x + dir_x * 60, ball_y + dir_y * 60, 5,
-                  0, 0, 1)
-    else:
-        # overview camera (default)
-        x, y, z = camera_pos
-        # z is the up direction, the lane runs along +y
-        gluLookAt(x, y, z,
-                  0, CAMERA_TARGET_Y, 0,
-                  0, 0, 1)
+    gluLookAt(*eye, *target, 0, 0, 1)
 
 
 def reset_ball():
@@ -537,15 +660,22 @@ def check_pin_hits():
 
 
 def animate_pin_falls(dt):
-    """
-    >>> MUHIB Feature 7 support: advance fall_angle 0 -> 90 for fallen pins.
-    (Siam's Feature 6 will polish the visual model.)
-    """
-    for p in pins:
-        if not p["standing"] and p["fall_angle"] < 90.0:
-            p["fall_angle"] += 90.0 * dt   # reaches flat in about 1 second
-            if p["fall_angle"] > 90.0:
-                p["fall_angle"] = 90.0
+    """Feature 6: animate falls and clear only their visual representation."""
+    # update() calls this before advancing its existing throw-reset timer.
+    # Hide previous-throw pins at the reset boundary without modifying reset_ball.
+    clearing = (ball_state == "aiming" or
+                (ball_state == "done" and done_timer + dt >= RESET_DELAY))
+    for pin in pins:
+        if pin["standing"]:
+            continue
+        if clearing:
+            pin["cleared"] = True
+        if pin.get("cleared", False) or pin["fall_angle"] >= 90.0:
+            continue
+        elapsed = pin.get("fall_elapsed", 0.0) + max(0.0, dt)
+        pin["fall_elapsed"] = elapsed
+        progress = min(1.0, elapsed / 0.75)
+        pin["fall_angle"] = 90.0 * progress * progress
 
 
 def update(dt):
